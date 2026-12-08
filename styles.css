@@ -1,0 +1,272 @@
+.agy-sidebar-container {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 6px 8px;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+/* Row 1: Tight Top Bar */
+.agy-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.agy-engine-switch {
+  display: inline-flex;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.agy-engine-btn {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 7px !important;
+  height: 22px !important;
+  font-size: 11.5px !important;
+  font-weight: 600;
+  border-radius: 4px !important;
+  cursor: pointer;
+  color: var(--text-muted);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.agy-engine-btn:hover {
+  color: var(--text-normal);
+}
+
+.agy-engine-btn.is-active-agy {
+  background: rgba(16, 185, 129, 0.2) !important;
+  color: #10b981 !important;
+}
+
+.agy-engine-btn.is-active-gemini {
+  background: rgba(139, 92, 246, 0.22) !important;
+  color: #a78bfa !important;
+}
+
+.agy-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.agy-quota-pill {
+  font-size: 10.5px;
+  font-family: var(--font-monospace);
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.agy-quota-pill:hover {
+  color: var(--text-normal);
+  border-color: var(--interactive-accent);
+}
+
+.agy-icon-btn {
+  padding: 2px 5px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  font-size: 11px !important;
+  border-radius: 4px !important;
+  cursor: pointer;
+}
+
+/* Row 2: Compact Control Strip */
+.agy-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--background-secondary);
+  padding: 3px 5px;
+  border-radius: 5px;
+  flex-wrap: nowrap;
+}
+
+.agy-select-model {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 23px !important;
+  font-size: 11.5px !important;
+  padding: 1px 4px !important;
+}
+
+.agy-select-mode {
+  flex: 0 0 auto;
+  height: 23px !important;
+  font-size: 11.5px !important;
+  padding: 1px 4px !important;
+}
+
+.agy-ctx-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  padding: 2px 6px;
+  height: 22px;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-muted);
+}
+
+.agy-ctx-chip.is-on {
+  background: rgba(46, 168, 229, 0.16);
+  border-color: rgba(46, 168, 229, 0.45);
+  color: var(--text-normal);
+}
+
+/* Messages Stream */
+.agy-messages {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 1px;
+}
+
+.agy-msg {
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  line-height: 1.42;
+  word-break: break-word;
+}
+
+.agy-msg p {
+  margin: 0.35em 0;
+}
+
+.agy-msg p:first-child {
+  margin-top: 0;
+}
+
+.agy-msg p:last-child {
+  margin-bottom: 0;
+}
+
+.agy-msg-user {
+  background: rgba(46, 168, 229, 0.14);
+  border-left: 2.5px solid #2ea8e5;
+  align-self: flex-end;
+  width: 95%;
+}
+
+.agy-msg-agy {
+  background: var(--background-secondary);
+  border-left: 2.5px solid #10b981;
+  width: 100%;
+}
+
+.agy-msg-gemini {
+  background: var(--background-secondary);
+  border-left: 2.5px solid #8b5cf6;
+  width: 100%;
+}
+
+.agy-msg-system {
+  background: var(--background-secondary-alt, var(--background-secondary));
+  border: 1px dashed var(--background-modifier-border);
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.agy-msg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+  padding-bottom: 2px;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.15);
+}
+
+.agy-msg-copy {
+  font-size: 10px !important;
+  height: 18px !important;
+  padding: 0 5px !important;
+  opacity: 0.7;
+}
+
+.agy-msg-copy:hover {
+  opacity: 1;
+}
+
+.agy-msg-stream {
+  white-space: pre-wrap;
+  font-family: var(--font-monospace);
+  font-size: 11.5px;
+}
+
+.agy-auth-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0;
+}
+
+/* Tight Input Footer */
+.agy-input-area {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid var(--background-modifier-border);
+  padding-top: 5px;
+}
+
+.agy-textarea {
+  width: 100%;
+  min-height: 52px;
+  max-height: 180px;
+  resize: vertical;
+  font-family: var(--font-interface);
+  font-size: 12.5px;
+  padding: 5px 7px;
+  border-radius: 5px;
+}
+
+.agy-btn-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px;
+}
+
+.agy-hint-file {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 155px;
+}
+
+.agy-btn-group {
+  display: flex;
+  gap: 4px;
+}
+
+.agy-btn-group button {
+  height: 24px !important;
+  font-size: 11.5px !important;
+  padding: 0 8px !important;
+}
