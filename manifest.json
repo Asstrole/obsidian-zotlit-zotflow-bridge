@@ -1,9 +1,9 @@
 {
   "id": "zotlit-zotflow-bridge",
   "name": "ZotLit \u2194 ZotFlow Unified Bridge & Deep-Link Copier",
-  "version": "2.4.0",
+  "version": "2.7.0",
   "minAppVersion": "1.5.0",
-  "description": "Unifies ZotLit and ZotFlow inside Obsidian: deep-scrolls child notes & PDF region highlights in one unified Literature Note, ports Zotero 'Copy Z-Item / Copy Z-Link' (Ctrl+Shift+Z), adds a child-note jump bar, Excalidraw Visual Book buttons, audio attachment launcher, 10-color inline text hotkeys, and optional local CLI assistant sidebar.",
+  "description": "Zotero 7 parity bridge for Obsidian (ZotLit + ZotFlow): PDF Reader iframe Add-to-Note pill & context menus, Zotero-native drag/drop/paste round-tripping to Zotero 7, adjacent-pane PDF navigation preserving highlight rects, floating 1–9 taxonomy color swatch bar, standalone note wikilink & fuzzy heading deep-scroll, Copy Z-Link (Ctrl+Shift+Z), audio attachment launcher, and 10-shortcut color taxonomy.",
   "author": "Asstrole",
   "isDesktopOnly": true
 }
