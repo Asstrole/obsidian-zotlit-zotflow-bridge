@@ -1,277 +1,153 @@
-.agy-sidebar-container {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  padding: 6px 8px;
-  gap: 5px;
-  font-size: 12.5px;
+/* ==========================================================================
+   ZotLit + ZotFlow Bridge — Self-Contained UI & Semantic Highlight Styles
+   ========================================================================== */
+
+/* 1. Inline Semantic Background Highlights (<mark class="hl-...">) */
+mark.hl-yellow  { background-color: rgba(255, 212, 0, 0.28);  color: #fff3b0; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #ffd400; }
+mark.hl-orange  { background-color: rgba(241, 152, 55, 0.28); color: #ffd0a1; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #f19837; font-style: italic; }
+mark.hl-red     { background-color: rgba(255, 102, 102, 0.28);color: #ffc2c2; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #ff6666; }
+mark.hl-green   { background-color: rgba(95, 178, 54, 0.28);  color: #c8f5b3; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #5fb236; }
+mark.hl-blue    { background-color: rgba(46, 168, 229, 0.28); color: #b8e7ff; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #2ea8e5; }
+mark.hl-violet  { background-color: rgba(153, 86, 190, 0.30); color: #deb8f5; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #9956be; }
+mark.hl-magenta { background-color: rgba(229, 110, 238, 0.28);color: #f9c6fd; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #e56eee; }
+mark.hl-gray    { background-color: rgba(126, 131, 134, 0.24);color: #9da3a8; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #7e8386; }
+mark.hl-white   { background-color: rgba(255, 255, 255, 0.16);color: #ffffff; padding: 1px 4px; border-radius: 3px; border-bottom: 2px solid #ffffff; }
+
+.onenote-headword-lg {
+  font-size: 1.6em;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
-/* Row 1: Tight Top Bar */
-.agy-topbar {
+/* 2. Literature Note & Standalone Child-Note Quick-Jump Pill Bar */
+.agy-litnote-jumpbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding-bottom: 5px;
+  gap: 6px;
+  padding: 6px 14px;
+  background: var(--background-secondary);
   border-bottom: 1px solid var(--background-modifier-border);
+  font-size: 0.80em;
+  z-index: 5;
 }
-
-.agy-engine-switch {
+.agy-litnote-jumplabel {
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+.agy-jump-pill {
   display: inline-flex;
-  background: var(--background-secondary);
-  border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
-  padding: 2px;
-  gap: 2px;
-}
-
-.agy-engine-btn {
-  border: none !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  padding: 2px 7px !important;
-  height: 22px !important;
-  font-size: 11.5px !important;
-  font-weight: 600;
-  border-radius: 4px !important;
-  cursor: pointer;
-  color: var(--text-muted);
-  transition: background 0.12s ease, color 0.12s ease;
-}
-
-.agy-engine-btn:hover {
-  color: var(--text-normal);
-}
-
-.agy-engine-btn.is-active-agy {
-  background: rgba(16, 185, 129, 0.2) !important;
-  color: #10b981 !important;
-}
-
-.agy-engine-btn.is-active-gemini {
-  background: rgba(139, 92, 246, 0.22) !important;
-  color: #a78bfa !important;
-}
-
-.agy-topbar-right {
-  display: flex;
   align-items: center;
-  gap: 3px;
-}
-
-.agy-quota-pill {
-  font-size: 10.5px;
-  font-family: var(--font-monospace);
-  padding: 2px 6px;
-  border-radius: 10px;
-  background: var(--background-secondary);
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
   border: 1px solid var(--background-modifier-border);
-  color: var(--text-muted);
+  background: var(--background-primary);
+  color: var(--text-normal);
   cursor: pointer;
+  font-size: 0.95em;
+  max-width: 230px;
   white-space: nowrap;
-}
-
-.agy-quota-pill:hover {
-  color: var(--text-normal);
-  border-color: var(--interactive-accent);
-}
-
-.agy-icon-btn {
-  padding: 2px 5px !important;
-  height: 22px !important;
-  min-width: 22px !important;
-  font-size: 11px !important;
-  border-radius: 4px !important;
-  cursor: pointer;
-}
-
-/* Row 2: Compact Control Strip */
-.agy-controls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--background-secondary);
-  padding: 3px 5px;
-  border-radius: 5px;
-  flex-wrap: nowrap;
-}
-
-.agy-select-model {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 23px !important;
-  font-size: 11.5px !important;
-  padding: 1px 4px !important;
-}
-
-.agy-select-mode {
-  flex: 0 0 auto;
-  height: 23px !important;
-  font-size: 11.5px !important;
-  padding: 1px 4px !important;
-}
-
-.agy-ctx-chip {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 11px;
-  padding: 2px 6px;
-  height: 22px;
-  border-radius: 4px;
-  cursor: pointer;
-  user-select: none;
-  border: 1px solid var(--background-modifier-border);
-  color: var(--text-muted);
-}
-
-.agy-ctx-chip.is-on {
-  background: rgba(46, 168, 229, 0.16);
-  border-color: rgba(46, 168, 229, 0.45);
-  color: var(--text-normal);
-}
-
-/* Messages Stream */
-.agy-messages {
-  flex: 1;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 2px 1px;
-}
-
-.agy-msg {
-  padding: 6px 8px;
-  border-radius: 6px;
-  font-size: 12.5px;
-  line-height: 1.42;
-  word-break: break-word;
-}
-
-.agy-msg p {
-  margin: 0.35em 0;
-}
-
-.agy-msg p:first-child {
-  margin-top: 0;
-}
-
-.agy-msg p:last-child {
-  margin-bottom: 0;
-}
-
-.agy-msg-user {
-  background: rgba(46, 168, 229, 0.14);
-  border-left: 2.5px solid #2ea8e5;
-  align-self: flex-end;
-  width: 95%;
-}
-
-.agy-msg-agy {
-  background: var(--background-secondary);
-  border-left: 2.5px solid #10b981;
-  width: 100%;
-}
-
-.agy-msg-gemini {
-  background: var(--background-secondary);
-  border-left: 2.5px solid #8b5cf6;
-  width: 100%;
-}
-
-.agy-msg-system {
-  background: var(--background-secondary-alt, var(--background-secondary));
-  border: 1px dashed var(--background-modifier-border);
-  color: var(--text-muted);
-  font-size: 11.5px;
-}
-
-.agy-msg-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 10.5px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-  padding-bottom: 2px;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.15);
-}
-
-.agy-msg-copy {
-  font-size: 10px !important;
-  height: 18px !important;
-  padding: 0 5px !important;
-  opacity: 0.7;
-}
-
-.agy-msg-copy:hover {
-  opacity: 1;
-}
-
-.agy-msg-stream {
-  white-space: pre-wrap;
-  font-family: var(--font-monospace);
-  font-size: 11.5px;
-}
-
-.agy-auth-callout {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 4px 0;
-}
-
-/* Tight Input Footer */
-.agy-input-area {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border-top: 1px solid var(--background-modifier-border);
-  padding-top: 5px;
-}
-
-.agy-textarea {
-  width: 100%;
-  min-height: 52px;
-  max-height: 180px;
-  resize: vertical;
-  font-family: var(--font-interface);
-  font-size: 12.5px;
-  padding: 5px 7px;
-  border-radius: 5px;
-}
-
-.agy-btn-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 5px;
-}
-
-.agy-hint-file {
-  font-size: 10.5px;
-  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 155px;
+  transition: border-color 0.12s ease, background 0.12s ease;
 }
-
-.agy-btn-group {
-  display: flex;
+.agy-jump-pill:hover {
+  border-color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+}
+.agy-jump-pill.is-visual-book {
+  border-color: #9956be;
+  color: #deb8f5;
+  background: rgba(153, 86, 190, 0.18);
+  font-weight: 600;
+}
+.agy-jump-pill.is-visual-book:hover {
+  background: rgba(153, 86, 190, 0.32);
+}
+.agy-jump-pill.is-zlink {
+  border-color: #2ea8e5;
+  color: #9ad9f8;
+  background: rgba(46, 168, 229, 0.14);
+  font-weight: 600;
+}
+.agy-jump-pill.is-zlink:hover {
+  background: rgba(46, 168, 229, 0.28);
+}
+.agy-zotlit-visual-btn {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
+  margin-left: 6px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(153, 86, 190, 0.65);
+  background: rgba(153, 86, 190, 0.18);
+  color: #ebd5fa;
+  font-size: 0.85em;
+  font-weight: 600;
+  cursor: pointer;
+}
+.agy-zotlit-visual-btn:hover {
+  background: rgba(153, 86, 190, 0.34);
 }
 
-.agy-btn-group button {
-  height: 24px !important;
-  font-size: 11.5px !important;
-  padding: 0 8px !important;
+/* 3. Clean Autonomous ZotFlow Note Styling */
+.cm-zotflow-region-borders,
+.cm-zotflow-region-border-overlay {
+  display: none !important;
+  border: none !important;
+}
+.cm-zotflow-unlock-icon {
+  opacity: 0.25 !important;
+  transition: opacity 0.15s ease;
+}
+.cm-zotflow-unlock-icon:hover {
+  opacity: 0.85 !important;
 }
 
-/* Floating Taxonomy Color Swatch Bar (v2.7.0) */
+/* 4. Zotero-Style Citation Click Popover */
+.agy-citation-popover {
+  position: fixed;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--background-secondary, #1e2026);
+  border: 1px solid var(--background-modifier-border, #484c58);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  font-size: 0.81em;
+}
+.agy-citation-popover button {
+  padding: 3px 9px !important;
+  height: 26px !important;
+  border-radius: 5px !important;
+  border: 1px solid var(--background-modifier-border, #3c3f4a) !important;
+  background: var(--background-primary, #282b33) !important;
+  color: var(--text-normal, #e2e4e9) !important;
+  cursor: pointer;
+  font-size: 0.95em !important;
+  font-weight: 600;
+}
+.agy-citation-popover button:hover {
+  border-color: #2ea8e5 !important;
+  background: rgba(46, 168, 229, 0.22) !important;
+  color: #ffffff !important;
+}
+span.highlight[data-annotation],
+span.underline[data-annotation],
+span.citation[data-citation] {
+  cursor: pointer;
+}
+span.highlight[data-annotation]:hover,
+span.underline[data-annotation]:hover {
+  border-bottom: 1px dashed rgba(46, 168, 229, 0.75);
+}
+
+/* 5. Floating Taxonomy Color Swatch Bar */
 .agy-floating-swatch-bar {
   position: fixed;
   z-index: 9999;
@@ -287,18 +163,10 @@
   user-select: none;
   animation: agySwatchFadeIn 0.1s ease-out;
 }
-
 @keyframes agySwatchFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
-
 .agy-swatch-dot {
   width: 17px !important;
   height: 17px !important;
@@ -311,20 +179,17 @@
   cursor: pointer;
   transition: transform 0.1s ease, border-color 0.1s ease, box-shadow 0.1s ease;
 }
-
 .agy-swatch-dot:hover {
   transform: scale(1.22);
   border-color: #ffffff !important;
   box-shadow: 0 0 0 2px rgba(46, 168, 229, 0.48) !important;
 }
-
 .agy-swatch-sep {
   width: 1px;
   height: 16px;
   background: var(--background-modifier-border, rgba(255, 255, 255, 0.16));
   margin: 0 2px;
 }
-
 .agy-swatch-action {
   display: inline-flex !important;
   align-items: center;
@@ -343,7 +208,6 @@
   cursor: pointer;
   transition: background 0.1s ease, border-color 0.1s ease;
 }
-
 .agy-swatch-action:hover {
   background: var(--background-modifier-hover, rgba(255, 255, 255, 0.12)) !important;
   border-color: var(--interactive-accent, #2ea8e5) !important;

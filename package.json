@@ -1,0 +1,16 @@
+{
+  "name": "zotlit-zotflow-bridge",
+  "version": "2.7.0",
+  "description": "Unifies ZotLit and ZotFlow with Zotero 7 PDF-to-note drag-and-drop, inline citation popovers, standalone child-note deep-scrolling, deep-link copying, and semantic color shortcuts.",
+  "main": "main.js",
+  "scripts": {
+    "build": "node esbuild.config.mjs production",
+    "dev": "node esbuild.config.mjs"
+  },
+  "author": "Asstrole",
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "obsidian": "latest"
+  }
+}
