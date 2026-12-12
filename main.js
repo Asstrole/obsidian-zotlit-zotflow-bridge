@@ -1,4 +1,4 @@
-const { Plugin, Notice, PluginSettingTab, Setting } = require("obsidian");
+const { Plugin, Notice, PluginSettingTab, Setting, requestUrl } = require("obsidian");
 const { spawn } = require("child_process");
 const fs = require("fs");
 const path = require("path");
@@ -12,6 +12,9 @@ const DEFAULT_SETTINGS = {
   readerInsertPill: true,
   openPdfInAdjacentPane: true,
   showFloatingSwatchBar: true,
+  floatingBarMode: "text",
+  showSwatchDigits: true,
+  showSwatchFormatMenu: true,
   zoteroLibraryIdOverride: "",
 };
 
@@ -408,13 +411,33 @@ class ZotLitZotFlowBridgeSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Floating Taxonomy Colour Swatch Bar")
       .setDesc(
-        "When 3+ characters are selected with the mouse in a note (Markdown or standalone Zotero child-note), show a compact 1–9 colour bar + 🔤 Headword + 🧹 Clear for 1-click colouring (same output as Alt+1..9)."
+        "When 3+ characters are selected in a note (Markdown or standalone Zotero child-note), show the 3-mode (A Text · 🖍 Highlight · U Underline) swatch bar + Aa Formatting + 🔤 Headword + 🧹 Clear + 🔊 Pronounce."
       )
       .addToggle((tg) =>
         tg.setValue(this.plugin.settings.showFloatingSwatchBar).onChange(async (val) => {
           this.plugin.settings.showFloatingSwatchBar = val;
           await this.plugin.saveSettings();
           if (!val && typeof this.plugin.hideSwatchBar === "function") this.plugin.hideSwatchBar();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Show Shortcut Digits Inside Swatch Dots")
+      .setDesc("Display 1–9 shortcut numbers inside the floating palette's color swatches (matches Zotero Taxonomy Note-Taker).")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showSwatchDigits !== false).onChange(async (val) => {
+          this.plugin.settings.showSwatchDigits = val;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Show Aa Text Formatting Menu in Floating Bar")
+      .setDesc("Include a quick Aa formatting dropdown (Bold, Italic, Underline, Headings, Lists, To-do, Blockquote) inside the floating palette.")
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.showSwatchFormatMenu !== false).onChange(async (val) => {
+          this.plugin.settings.showSwatchFormatMenu = val;
+          await this.plugin.saveSettings();
         })
       );
 
@@ -486,9 +509,10 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       while (cur !== prev) {
         prev = cur;
         cur = cur
-          .replace(/<span\s+style=["'][^"']*color:\s*[^"']+["']\s*>([\s\S]*?)<\/span>/gi, "$1")
+          .replace(/<span\s+[^>]*style=["'][^"']*(?:background-)?color:\s*[^"']+["'][^>]*>([\s\S]*?)<\/span>/gi, "$1")
           .replace(/<font\s+color=["'][^"']+["']\s*>([\s\S]*?)<\/font>/gi, "$1")
-          .replace(/<mark(?:\s+[^>]*)?>([\s\S]*?)<\/mark>/gi, "$1");
+          .replace(/<mark(?:\s+[^>]*)?>([\s\S]*?)<\/mark>/gi, "$1")
+          .replace(/<u\s+style=["'][^"']*text-decoration-color:\s*[^"']+["']\s*>([\s\S]*?)<\/u>/gi, "$1");
       }
       return cur;
     };
@@ -504,6 +528,9 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       return null;
     };
 
+    const isZotFlowNoteEditorActive = () =>
+      this.app.workspace.activeLeaf?.view?.getViewType?.() === ZF_NOTE_VIEW;
+
     const applyFontColor = (editor, hex) => {
       const ed = editor || getActiveEditorAnyView();
       const sel = ed ? ed.getSelection() : "";
@@ -515,7 +542,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       ed.replaceSelection(`<span style="color: ${hex}">${clean}</span>`);
     };
 
-    const applyBgHighlight = (editor, markCls) => {
+    const applyBgHighlight = (editor, tcOrMarkCls) => {
       const ed = editor || getActiveEditorAnyView();
       const sel = ed ? ed.getSelection() : "";
       if (!ed || !sel) {
@@ -523,7 +550,25 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
         return;
       }
       const clean = stripColorMarkup(sel);
-      ed.replaceSelection(`<mark class="${markCls}">${clean}</mark>`);
+      const tc = typeof tcOrMarkCls === "string"
+        ? TAXONOMY_COLORS.find((c) => c.mark === tcOrMarkCls) || { mark: tcOrMarkCls, hex: "#FFD400" }
+        : tcOrMarkCls;
+      if (isZotFlowNoteEditorActive() && tc.hex) {
+        ed.replaceSelection(`<span style="background-color: ${tc.hex.toLowerCase()}80">${clean}</span>`);
+      } else {
+        ed.replaceSelection(`<mark class="${tc.mark}">${clean}</mark>`);
+      }
+    };
+
+    const applyColoredUnderline = (editor, hex) => {
+      const ed = editor || getActiveEditorAnyView();
+      const sel = ed ? ed.getSelection() : "";
+      if (!ed || !sel) {
+        new Notice("Select words first to apply colored underline.");
+        return;
+      }
+      const clean = stripColorMarkup(sel);
+      ed.replaceSelection(`<u style="text-decoration-color: ${hex}">${clean}</u>`);
     };
 
     for (const tc of TAXONOMY_COLORS) {
@@ -536,7 +581,12 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       this.addCommand({
         id: `taxonomy-highlight-${tc.id}`,
         name: `Taxonomy Background Highlight: ${tc.emoji} ${tc.name}`,
-        callback: () => applyBgHighlight(null, tc.mark),
+        callback: () => applyBgHighlight(null, tc),
+      });
+      this.addCommand({
+        id: `taxonomy-underline-${tc.id}`,
+        name: `Taxonomy Colored Underline: ${tc.emoji} ${tc.name}`,
+        callback: () => applyColoredUnderline(null, tc.hex),
       });
     }
 
@@ -559,13 +609,13 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
           return;
         }
         const clean = stripColorMarkup(sel).trim();
-        ed.replaceSelection(`<span class="onenote-headword-lg" style="color: #2EA8E5"><u>${clean}</u></span> `);
+        ed.replaceSelection(`<span class="onenote-headword-lg" style="color: #2EA8E5">${clean}</span> `);
       },
     });
 
     this.addCommand({
       id: "taxonomy-clear-color",
-      name: "Taxonomy Color: 🧹 Clear Inline Color / Highlight Back to Default Gray",
+      name: "Taxonomy Color: 🧹 Clear Inline Color / Highlight / Underline Back to Default Gray",
       hotkeys: [{ modifiers: ["Alt"], key: "0" }],
       callback: () => {
         const ed = getActiveEditorAnyView();
@@ -1059,15 +1109,53 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             .onClick(() => {
               const clean = stripColorMarkup(editor.getSelection()).trim();
               if (clean) {
-                editor.replaceSelection(`<span class="onenote-headword-lg" style="color: #2EA8E5"><u>${clean}</u></span> `);
+                editor.replaceSelection(`<span class="onenote-headword-lg" style="color: #2EA8E5">${clean}</span> `);
               }
             });
         });
         menu.addItem((item) => {
           item
-            .setTitle("🧹 Clear Inline Color Back to Default Gray (Alt+0)")
+            .setTitle("🖍️ Highlight (Background)…")
+            .onClick(() => applyBgHighlight(editor, TAXONOMY_COLORS[0]));
+          if (typeof item.setSubmenu === "function") {
+            const sub = item.setSubmenu();
+            for (const tc of TAXONOMY_COLORS) {
+              sub.addItem((si) =>
+                si
+                  .setTitle(`${tc.emoji} ${tc.name.split("—")[0].trim()}`)
+                  .onClick(() => applyBgHighlight(editor, tc))
+              );
+            }
+          }
+        });
+        menu.addItem((item) => {
+          item
+            .setTitle("🖊️ Colored Underline…")
+            .onClick(() => applyColoredUnderline(editor, TAXONOMY_COLORS[2].hex));
+          if (typeof item.setSubmenu === "function") {
+            const sub = item.setSubmenu();
+            for (const tc of TAXONOMY_COLORS) {
+              sub.addItem((si) =>
+                si
+                  .setTitle(`${tc.emoji} ${tc.name.split("—")[0].trim()}`)
+                  .onClick(() => applyColoredUnderline(editor, tc.hex))
+              );
+            }
+          }
+        });
+        menu.addItem((item) => {
+          item
+            .setTitle("🧹 Clear Inline Color / Highlight / Underline (Alt+0)")
             .onClick(() => editor.replaceSelection(stripColorMarkup(editor.getSelection())));
         });
+        const selPron = stripColorMarkup(editor.getSelection()).replace(/\s+/g, " ").trim();
+        if (selPron && selPron.length <= 60) {
+          menu.addItem((item) => {
+            item
+              .setTitle(`🔊 Pronounce "${selPron.slice(0, 30)}"`)
+              .onClick(() => this.playWordPronunciation(selPron));
+          });
+        }
       })
     );
 
@@ -1612,9 +1700,11 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     );
 
     // =========================================================================
-    // 1D. Feature B (v2.7.0): Floating Taxonomy Color Swatch Bar
+    // 1D. Feature B (v2.10.0): Floating Taxonomy Palette (3-Mode Parity with Zotero)
+    //     [A Text | 🖍 Highlight | U Colored Underline] + Aa Format + 🔤 + 🧹 + 🔊
     // =========================================================================
     this._swatchBarEl = null;
+    this._swatchFmtEl = null;
     this._swatchBarTimer = null;
 
     this.hideSwatchBar = () => {
@@ -1622,9 +1712,47 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
         window.clearTimeout(this._swatchBarTimer);
         this._swatchBarTimer = null;
       }
+      if (this._swatchFmtEl) {
+        this._swatchFmtEl.remove();
+        this._swatchFmtEl = null;
+      }
       if (this._swatchBarEl) {
         this._swatchBarEl.remove();
         this._swatchBarEl = null;
+      }
+    };
+
+    const hexLuminance = (hex) => {
+      const h = String(hex || "#000000").replace("#", "");
+      if (h.length !== 6) return 0;
+      const n = parseInt(h, 16);
+      const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => {
+        c /= 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+
+    const toggleWrapSelection = (ed, openTok, closeTok = openTok) => {
+      const sel = ed.getSelection();
+      if (!sel) return;
+      if (sel.startsWith(openTok) && sel.endsWith(closeTok) && sel.length >= openTok.length + closeTok.length) {
+        ed.replaceSelection(sel.slice(openTok.length, sel.length - closeTok.length));
+      } else {
+        ed.replaceSelection(`${openTok}${sel}${closeTok}`);
+      }
+    };
+
+    const setLinePrefix = (ed, prefix) => {
+      const from = ed.getCursor("from");
+      const to = ed.getCursor("to");
+      const startLine = Math.min(from.line, to.line);
+      const endLine = Math.max(from.line, to.line);
+      for (let ln = startLine; ln <= endLine; ln++) {
+        const raw = ed.getLine(ln) || "";
+        const stripped = raw.replace(/^(?:#{1,6}\s+|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+\.\s+|>\s+)/, "");
+        const next = prefix && raw.startsWith(prefix) ? stripped : `${prefix}${stripped}`;
+        ed.setLine(ln, next);
       }
     };
 
@@ -1665,74 +1793,280 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
         e.stopPropagation();
       });
 
-      for (const tc of TAXONOMY_COLORS) {
-        const dot = document.createElement("button");
-        dot.type = "button";
-        dot.className = "agy-swatch-dot";
-        dot.style.backgroundColor = tc.hex;
-        dot.setAttribute("data-num", tc.num);
-        dot.setAttribute("aria-label", tc.name);
-        dot.title = `${tc.num} · ${tc.name} (Alt+${tc.num} · Shift+Click: background highlight)`;
-        dot.addEventListener("click", (e) => {
+      const closeFmtPopover = () => {
+        if (this._swatchFmtEl) {
+          this._swatchFmtEl.remove();
+          this._swatchFmtEl = null;
+        }
+        bar.querySelector(".agy-swatch-aa")?.classList.remove("is-active");
+      };
+
+      const openFmtPopover = (anchorBtn) => {
+        if (this._swatchFmtEl) {
+          closeFmtPopover();
+          return;
+        }
+        const pop = document.createElement("div");
+        pop.className = "agy-swatch-fmt-popover";
+        pop.addEventListener("mousedown", (e) => {
           e.preventDefault();
           e.stopPropagation();
-          if (e.shiftKey) applyBgHighlight(ed, tc.mark);
-          else applyFontColor(ed, tc.hex);
+        });
+
+        const addRow = (items) => {
+          const row = document.createElement("div");
+          row.className = "agy-fmt-row";
+          for (const it of items) {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "agy-fmt-btn";
+            b.textContent = it.text;
+            b.title = it.title;
+            if (it.style) b.style.cssText = it.style;
+            b.addEventListener("click", (e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              it.run();
+              this.hideSwatchBar();
+            });
+            row.appendChild(b);
+          }
+          pop.appendChild(row);
+        };
+
+        addRow([
+          { text: "B", title: "Bold", style: "font-weight:800", run: () => toggleWrapSelection(ed, "**") },
+          { text: "I", title: "Italic", style: "font-style:italic;font-family:Georgia,serif", run: () => toggleWrapSelection(ed, "*") },
+          { text: "U", title: "Underline", style: "text-decoration:underline", run: () => toggleWrapSelection(ed, "<u>", "</u>") },
+          { text: "S", title: "Strikethrough", style: "text-decoration:line-through", run: () => toggleWrapSelection(ed, "~~") },
+        ]);
+        addRow([
+          { text: "X₂", title: "Subscript", run: () => toggleWrapSelection(ed, "<sub>", "</sub>") },
+          { text: "X²", title: "Superscript", run: () => toggleWrapSelection(ed, "<sup>", "</sup>") },
+          { text: "</>", title: "Inline Code", style: "font-family:monospace;font-size:11px", run: () => toggleWrapSelection(ed, "`") },
+        ]);
+
+        const sep = document.createElement("div");
+        sep.className = "agy-fmt-sep";
+        pop.appendChild(sep);
+
+        const blocks = [
+          { label: "Heading 1", style: "font-size:14.5px;font-weight:700", run: () => setLinePrefix(ed, "# ") },
+          { label: "Heading 2", style: "font-size:13px;font-weight:700", run: () => setLinePrefix(ed, "## ") },
+          { label: "Heading 3", style: "font-size:12px;font-weight:700", run: () => setLinePrefix(ed, "### ") },
+          { label: "Paragraph", run: () => setLinePrefix(ed, "") },
+          { label: "• Bulleted List", run: () => setLinePrefix(ed, "- ") },
+          { label: "☑ To-do List", run: () => setLinePrefix(ed, "- [ ] ") },
+          { label: "1. Numbered List", run: () => setLinePrefix(ed, "1. ") },
+          { label: "│ Block Quote", run: () => setLinePrefix(ed, "> ") },
+        ];
+        for (const blk of blocks) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "agy-fmt-item";
+          btn.textContent = blk.label;
+          if (blk.style) btn.style.cssText = blk.style;
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            blk.run();
+            this.hideSwatchBar();
+          });
+          pop.appendChild(btn);
+        }
+
+        document.body.appendChild(pop);
+        anchorBtn.classList.add("is-active");
+        const br = anchorBtn.getBoundingClientRect();
+        const pw = pop.offsetWidth || 184;
+        const ph = pop.offsetHeight || 260;
+        const left = Math.max(8, Math.min(window.innerWidth - pw - 8, br.left));
+        let top = br.bottom + 6;
+        if (top + ph > window.innerHeight - 8) top = Math.max(8, br.top - ph - 6);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+        this._swatchFmtEl = pop;
+      };
+
+      const renderBarContents = () => {
+        closeFmtPopover();
+        bar.empty ? bar.empty() : (bar.textContent = "");
+        const mode =
+          this.settings.floatingBarMode === "highlight"
+            ? "highlight"
+            : this.settings.floatingBarMode === "underline"
+            ? "underline"
+            : "text";
+        const showDigits = this.settings.showSwatchDigits !== false;
+
+        // 3-Mode Segmented Switcher: A (Text) · 🖍 (Highlight) · U (Colored Underline)
+        const modeWrap = document.createElement("span");
+        modeWrap.className = "agy-swatch-modes";
+        for (const ms of [
+          { id: "text", label: "A", title: "Mode: Text Color" },
+          { id: "highlight", label: "🖍", title: "Mode: Background Highlight" },
+          { id: "underline", label: "U", title: "Mode: Colored Underline", u: true },
+        ]) {
+          const mb = document.createElement("button");
+          mb.type = "button";
+          mb.className = "agy-swatch-mode-btn" + (mode === ms.id ? " is-active" : "");
+          mb.textContent = ms.label;
+          if (ms.u) mb.style.textDecoration = "underline";
+          mb.title = ms.title;
+          mb.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.settings.floatingBarMode = ms.id;
+            this.saveSettings().catch(() => {});
+            renderBarContents();
+            repositionBar();
+          });
+          modeWrap.appendChild(mb);
+        }
+        bar.appendChild(modeWrap);
+
+        for (const tc of TAXONOMY_COLORS) {
+          const dot = document.createElement("button");
+          dot.type = "button";
+          dot.className =
+            "agy-swatch-dot" +
+            (mode === "highlight" ? " is-bgmode" : mode === "underline" ? " is-umode" : "");
+          if (mode === "highlight") {
+            dot.style.backgroundColor = `${tc.hex}80`;
+            dot.style.borderColor = tc.hex;
+          } else if (mode === "underline") {
+            dot.style.textDecorationColor = tc.hex;
+            dot.style.borderBottom = `2.5px solid ${tc.hex}`;
+            dot.textContent = showDigits ? tc.num : "A";
+          } else {
+            dot.style.backgroundColor = tc.hex;
+          }
+          if (mode !== "underline" && showDigits) {
+            dot.textContent = tc.num;
+            dot.style.color = hexLuminance(tc.hex) > 0.45 ? "#1b1b1b" : "#ffffff";
+          }
+          dot.setAttribute("data-num", tc.num);
+          dot.setAttribute("aria-label", tc.name);
+          const modeLabel =
+            mode === "highlight" ? " [Highlight]" : mode === "underline" ? " [Underline]" : " (Shift+Click: highlight)";
+          dot.title = `${tc.num} · ${tc.name}${modeLabel}`;
+          dot.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (mode === "highlight" || (mode === "text" && e.shiftKey)) {
+              applyBgHighlight(ed, tc);
+            } else if (mode === "underline") {
+              applyColoredUnderline(ed, tc.hex);
+            } else {
+              applyFontColor(ed, tc.hex);
+            }
+            this.hideSwatchBar();
+          });
+          bar.appendChild(dot);
+        }
+
+        // Explicit Soft Gray dot in Text mode (matches Zotero palette parity)
+        if (mode === "text") {
+          const sepSoft = document.createElement("span");
+          sepSoft.className = "agy-swatch-sep";
+          bar.appendChild(sepSoft);
+          const softDot = document.createElement("button");
+          softDot.type = "button";
+          softDot.className = "agy-swatch-dot";
+          softDot.style.backgroundColor = "#B0B4BC";
+          softDot.title = "Default Soft Gray (#B0B4BC · Alt+Shift+8)";
+          softDot.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            applyFontColor(ed, "#B0B4BC");
+            this.hideSwatchBar();
+          });
+          bar.appendChild(softDot);
+        }
+
+        const sep = document.createElement("span");
+        sep.className = "agy-swatch-sep";
+        bar.appendChild(sep);
+
+        if (this.settings.showSwatchFormatMenu !== false) {
+          const aaBtn = document.createElement("button");
+          aaBtn.type = "button";
+          aaBtn.className = "agy-swatch-action agy-swatch-aa";
+          aaBtn.textContent = "Aa";
+          aaBtn.title = "Format Text (Bold, Italic, Underline, Headings, Lists…)";
+          aaBtn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openFmtPopover(aaBtn);
+          });
+          bar.appendChild(aaBtn);
+        }
+
+        const hwBtn = document.createElement("button");
+        hwBtn.type = "button";
+        hwBtn.className = "agy-swatch-action";
+        hwBtn.textContent = "🔤";
+        hwBtn.title = "Large Sky-Blue Vocabulary Headword (Alt+Shift+5, no auto-underline)";
+        hwBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const sel = ed.getSelection();
+          if (sel) {
+            const clean = stripColorMarkup(sel).trim();
+            ed.replaceSelection(`<span class="onenote-headword-lg" style="color: #2EA8E5">${clean}</span> `);
+          }
           this.hideSwatchBar();
         });
-        bar.appendChild(dot);
-      }
+        bar.appendChild(hwBtn);
 
-      const sep = document.createElement("span");
-      sep.className = "agy-swatch-sep";
-      bar.appendChild(sep);
+        const clrBtn = document.createElement("button");
+        clrBtn.type = "button";
+        clrBtn.className = "agy-swatch-action";
+        clrBtn.textContent = "🧹";
+        clrBtn.title = "Clear Inline Color / Highlight / Colored Underline (Alt+0)";
+        clrBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const sel = ed.getSelection();
+          if (sel) ed.replaceSelection(stripColorMarkup(sel));
+          this.hideSwatchBar();
+        });
+        bar.appendChild(clrBtn);
 
-      const hwBtn = document.createElement("button");
-      hwBtn.type = "button";
-      hwBtn.className = "agy-swatch-action";
-      hwBtn.textContent = "🔤";
-      hwBtn.title = "Large Sky-Blue Vocabulary Headword (Alt+Shift+5)";
-      hwBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const sel = ed.getSelection();
-        if (sel) {
-          const clean = stripColorMarkup(sel).trim();
-          ed.replaceSelection(`<span class="onenote-headword-lg" style="color: #2EA8E5"><u>${clean}</u></span> `);
-        }
-        this.hideSwatchBar();
-      });
-      bar.appendChild(hwBtn);
+        const pronBtn = document.createElement("button");
+        pronBtn.type = "button";
+        pronBtn.className = "agy-swatch-action";
+        pronBtn.textContent = "🔊";
+        pronBtn.title = "Pronounce Selected Word (Studio US Audio)";
+        pronBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const sel = stripColorMarkup(ed.getSelection() || "").replace(/\s+/g, " ").trim();
+          if (sel) this.playWordPronunciation(sel, pronBtn);
+        });
+        bar.appendChild(pronBtn);
+      };
 
-      const clrBtn = document.createElement("button");
-      clrBtn.type = "button";
-      clrBtn.className = "agy-swatch-action";
-      clrBtn.textContent = "🧹";
-      clrBtn.title = "Clear Inline Color / Highlight Back to Default Gray (Alt+0)";
-      clrBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        const sel = ed.getSelection();
-        if (sel) ed.replaceSelection(stripColorMarkup(sel));
-        this.hideSwatchBar();
-      });
-      bar.appendChild(clrBtn);
+      const repositionBar = () => {
+        const bw = bar.offsetWidth || 360;
+        const bh = bar.offsetHeight || 32;
+        const centerX = rect.left + rect.width / 2 - bw / 2;
+        const left = Math.max(10, Math.min(window.innerWidth - bw - 10, centerX));
+        let top = rect.top - bh - 8;
+        if (top < 10) top = Math.min(window.innerHeight - bh - 10, rect.bottom + 8);
+        bar.style.left = `${Math.round(left)}px`;
+        bar.style.top = `${Math.round(top)}px`;
+      };
 
+      renderBarContents();
       document.body.appendChild(bar);
-      const bw = bar.offsetWidth || 290;
-      const bh = bar.offsetHeight || 32;
-      const centerX = rect.left + rect.width / 2 - bw / 2;
-      const left = Math.max(10, Math.min(window.innerWidth - bw - 10, centerX));
-      let top = rect.top - bh - 8;
-      if (top < 10) top = Math.min(window.innerHeight - bh - 10, rect.bottom + 8);
-      bar.style.left = `${Math.round(left)}px`;
-      bar.style.top = `${Math.round(top)}px`;
+      repositionBar();
       this._swatchBarEl = bar;
     };
 
     const scheduleSwatchBarCheck = (evt) => {
       if (!this.settings.showFloatingSwatchBar) return;
-      if (evt.target?.closest?.(".agy-floating-swatch-bar, .agy-citation-popover, input, textarea")) return;
+      if (evt.target?.closest?.(".agy-floating-swatch-bar, .agy-swatch-fmt-popover, .agy-citation-popover, input, textarea")) return;
       const cmEl = evt.target?.closest?.(".cm-editor");
       if (!cmEl) return;
       const noteLeaf = this.findNoteLeafForElement(cmEl);
@@ -1764,7 +2098,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       document,
       "mousedown",
       (evt) => {
-        if (this._swatchBarEl && !evt.target?.closest?.(".agy-floating-swatch-bar")) {
+        if (this._swatchBarEl && !evt.target?.closest?.(".agy-floating-swatch-bar, .agy-swatch-fmt-popover")) {
           this.hideSwatchBar();
         }
       },
@@ -1782,7 +2116,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       document,
       "scroll",
       (evt) => {
-        if (this._swatchBarEl && !evt.target?.closest?.(".agy-floating-swatch-bar")) {
+        if (this._swatchBarEl && !evt.target?.closest?.(".agy-floating-swatch-bar, .agy-swatch-fmt-popover")) {
           this.hideSwatchBar();
         }
       },
@@ -2913,7 +3247,325 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       this.decorateActiveLitNoteAndZotLit();
     }, 800);
 
+    this.installVocabPronunciationEngine();
+
     this.addSettingTab(new ZotLitZotFlowBridgeSettingTab(this.app, this));
+  }
+
+  // ===========================================================================
+  // v2.9.0 Live Studio Audio Pronunciation Engine (Reading View + Live Preview CM6 + .vc-pill + Swatch Bar)
+  // ===========================================================================
+  installVocabPronunciationEngine() {
+    this._pronAudioCache = new Map();
+    this._activePronAudio = null;
+
+    const isVocabSourcePath = (sourcePath, el) => {
+      try {
+        if (sourcePath) {
+          const fm = this.app.metadataCache?.getCache(sourcePath)?.frontmatter;
+          const css = fm?.cssclasses || fm?.cssclass || [];
+          const hasCls = Array.isArray(css) ? css.includes("vocab-page") : String(css).includes("vocab-page");
+          if (hasCls) return true;
+          if (sourcePath.startsWith("01_Vocab/") && !sourcePath.endsWith("00_Vocab_Word_Atlas.md")) return true;
+        }
+        if (el && el.closest && el.closest(".vocab-page")) return true;
+      } catch (_) {}
+      return false;
+    };
+
+    const extractWordFromH3Line = (lineText) => {
+      const m = String(lineText || "").match(/^###\s+(.+)$/);
+      if (!m) return "";
+      const word = m[1]
+        .replace(/<[^>]+>/g, "")
+        .replace(/`[^`]*`/g, "")
+        .replace(/\([^)]*\)/g, "")
+        .split(/[·/—–:]/)[0]
+        .replace(/[*_]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      return word && word.length <= 56 ? word : "";
+    };
+
+    this.addCommand({
+      id: "pronounce-selected-word",
+      name: "🔊 Pronounce Selected Word / Headword",
+      editorCallback: (editor) => {
+        let txt = (editor.getSelection() || "").replace(/<[^>]+>/g, "").trim();
+        if (!txt) {
+          const line = editor.getLine(editor.getCursor().line) || "";
+          txt = line.replace(/^#+\s*/, "").replace(/`[^`]*`/g, "").split(/[·(/—–:]/)[0].replace(/[*_]/g, "").trim();
+        }
+        if (txt) this.playWordPronunciation(txt);
+      },
+    });
+
+    // 1. Reading View: inject 🔊 button on every <h3> word heading inside .vocab-page
+    this.registerMarkdownPostProcessor((el, ctx) => {
+      if (!isVocabSourcePath(ctx?.sourcePath, el)) return;
+
+      el.querySelectorAll("h3").forEach((h3) => {
+        if (h3.querySelector(".agy-pron-btn")) return;
+        const clone = h3.cloneNode(true);
+        clone.querySelectorAll("code, em, .agy-pron-btn, .heading-collapse-indicator").forEach((n) => n.remove());
+        let word = (clone.textContent || "")
+          .replace(/\([^)]*\)/g, "")
+          .split(/[·/—–:]/)[0]
+          .replace(/\s+/g, " ")
+          .trim();
+        if (!word || word.length > 56) return;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "agy-pron-btn";
+        btn.textContent = "🔊";
+        btn.dataset.word = word;
+        btn.title = `Listen to pronunciation of "${word}"`;
+        h3.appendChild(btn);
+      });
+
+      el.querySelectorAll(".vc-pill").forEach((pill) => {
+        const w = (pill.textContent || "").replace(/\([^)]*\)/g, "").trim();
+        if (w) pill.title = `Click to hear "${w}" pronounced`;
+      });
+    });
+
+    // 2. Live Preview (CM6 Editor Extension): native Decoration.widget 🔊 button on every `### Word` line!
+    try {
+      const { ViewPlugin, Decoration, WidgetType } = require("@codemirror/view");
+      const { RangeSetBuilder } = require("@codemirror/state");
+      const pluginRef = this;
+
+      class VocabPronounceWidget extends WidgetType {
+        constructor(word) {
+          super();
+          this.word = word;
+        }
+        eq(other) {
+          return other instanceof VocabPronounceWidget && other.word === this.word;
+        }
+        toDOM() {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "agy-pron-btn agy-pron-lp";
+          btn.textContent = "🔊";
+          btn.dataset.word = this.word;
+          btn.title = `Listen to pronunciation of "${this.word}"`;
+          btn.addEventListener("mousedown", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          });
+          btn.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            pluginRef.playWordPronunciation(this.word, btn);
+          });
+          return btn;
+        }
+        ignoreEvent() {
+          return true;
+        }
+      }
+
+      const vocabPronExtension = ViewPlugin.fromClass(
+        class {
+          constructor(view) {
+            this.decorations = this.buildDecorations(view);
+          }
+          update(update) {
+            if (update.docChanged || update.viewportChanged) {
+              this.decorations = this.buildDecorations(update.view);
+            }
+          }
+          buildDecorations(view) {
+            const builder = new RangeSetBuilder();
+            // Quick check: only decorate .vocab-page notes (check DOM class or top frontmatter)
+            const domIsVocab = Boolean(view.dom?.closest?.(".vocab-page"));
+            let fmIsVocab = domIsVocab;
+            if (!fmIsVocab) {
+              const head = view.state.doc.sliceString(0, Math.min(400, view.state.doc.length));
+              fmIsVocab = /cssclass(?:es)?:\s*[^\n]*vocab-page/i.test(head);
+            }
+            if (!fmIsVocab) return builder.finish();
+
+            for (const { from, to } of view.visibleRanges) {
+              let pos = from;
+              while (pos <= to) {
+                const line = view.state.doc.lineAt(pos);
+                if (line.text.startsWith("### ")) {
+                  const word = extractWordFromH3Line(line.text);
+                  if (word) {
+                    builder.add(line.to, line.to, Decoration.widget({ widget: new VocabPronounceWidget(word), side: 1 }));
+                  }
+                }
+                if (line.to >= to) break;
+                pos = line.to + 1;
+              }
+            }
+            return builder.finish();
+          }
+        },
+        { decorations: (v) => v.decorations }
+      );
+
+      this.registerEditorExtension(vocabPronExtension);
+    } catch (e) {
+      console.warn("[AGY] CM6 Live Preview pronunciation extension unavailable:", e);
+    }
+
+    // 3. Delegated click handler: works in BOTH Reading View and Live Preview for .agy-pron-btn AND .vc-pill!
+    this.registerDomEvent(document, "click", (evt) => {
+      const btn = evt.target?.closest?.(".agy-pron-btn");
+      if (btn) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        const word = (btn.dataset.word || "").trim();
+        if (word) this.playWordPronunciation(word, btn);
+        return;
+      }
+      const pill = evt.target?.closest?.(".vc-cloud .vc-pill");
+      if (pill) {
+        evt.preventDefault();
+        evt.stopPropagation();
+        const word = (pill.textContent || "").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+        if (word) this.playWordPronunciation(word, pill);
+      }
+    });
+    this.setupMuseumLightbox();
+  }
+
+  async playWordPronunciation(rawWord, triggerEl = null) {
+    const clean = String(rawWord || "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/\([^)]*\)/g, "")
+      .replace(/[^\p{L}\p{N}\s'-]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+
+    if (this._activePronAudio) {
+      try {
+        this._activePronAudio.pause();
+        this._activePronAudio.currentTime = 0;
+      } catch (_) {}
+      this._activePronAudio = null;
+    }
+
+    const markBusy = (on) => {
+      if (triggerEl && triggerEl.classList) triggerEl.classList.toggle("is-speaking", on);
+    };
+    markBusy(true);
+
+    const playBlobUrl = (blobUrl) =>
+      new Promise((resolve, reject) => {
+        const audio = new Audio(blobUrl);
+        this._activePronAudio = audio;
+        audio.onended = () => {
+          if (this._activePronAudio === audio) this._activePronAudio = null;
+          markBusy(false);
+          resolve(true);
+        };
+        audio.onerror = (e) => {
+          if (this._activePronAudio === audio) this._activePronAudio = null;
+          markBusy(false);
+          reject(e);
+        };
+        audio.play().catch((e) => {
+          markBusy(false);
+          reject(e);
+        });
+      });
+
+    try {
+      if (this._pronAudioCache?.has(key)) {
+        await playBlobUrl(this._pronAudioCache.get(key));
+        return;
+      }
+
+      const fetchMp3Blob = async (url) => {
+        const res = await requestUrl({
+          url,
+          method: "GET",
+          headers: { "User-Agent": "Mozilla/5.0" },
+          throw: false,
+        });
+        if (res.status === 200 && res.arrayBuffer && res.arrayBuffer.byteLength > 400) {
+          return URL.createObjectURL(new Blob([res.arrayBuffer], { type: "audio/mpeg" }));
+        }
+        return null;
+      };
+
+      let blobUrl = null;
+      const singleWord = /^[a-z]+(?:-[a-z]+)?$/.test(key);
+      if (singleWord) {
+        // Tier 1 & 2: Official Google Dictionary Studio US MP3
+        for (const u of [
+          `https://ssl.gstatic.com/dictionary/static/sounds/20200429/${encodeURIComponent(key)}--_us_1.mp3`,
+          `https://ssl.gstatic.com/dictionary/static/sounds/oxford/${encodeURIComponent(key)}--_us_1.mp3`,
+        ]) {
+          try {
+            blobUrl = await fetchMp3Blob(u);
+            if (blobUrl) break;
+          } catch (_) {}
+        }
+        // Tier 3: Free Dictionary API
+        if (!blobUrl) {
+          try {
+            const jres = await requestUrl({
+              url: `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(key)}`,
+              method: "GET",
+              throw: false,
+            });
+            if (jres.status === 200 && Array.isArray(jres.json)) {
+              let audioUrl = "";
+              for (const entry of jres.json) {
+                for (const ph of entry.phonetics || []) {
+                  if (ph.audio && /us\.mp3/i.test(ph.audio)) {
+                    audioUrl = ph.audio;
+                    break;
+                  }
+                  if (ph.audio && !audioUrl) audioUrl = ph.audio;
+                }
+                if (audioUrl && /us\.mp3/i.test(audioUrl)) break;
+              }
+              if (audioUrl) blobUrl = await fetchMp3Blob(audioUrl);
+            }
+          } catch (_) {}
+        }
+      }
+
+      // Tier 4: Google Neural TTS MP3 (100% coverage for rare words like "brummagem" & phrases!)
+      if (!blobUrl) {
+        try {
+          blobUrl = await fetchMp3Blob(
+            `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${encodeURIComponent(clean)}`
+          );
+        } catch (_) {}
+      }
+
+      if (blobUrl) {
+        this._pronAudioCache?.set(key, blobUrl);
+        await playBlobUrl(blobUrl);
+        return;
+      }
+
+      // Tier 5: Offline fallback (Web Speech API / Fedora spd-say)
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(clean);
+        utt.lang = "en-US";
+        utt.onend = () => markBusy(false);
+        utt.onerror = () => markBusy(false);
+        window.speechSynthesis.speak(utt);
+        return;
+      }
+      markBusy(false);
+      new Notice(`🔇 Could not play pronunciation for "${clean}"`);
+    } catch (err) {
+      markBusy(false);
+      console.warn("[AGY] Pronunciation error:", err);
+      new Notice(`🔇 Audio unavailable for "${clean}"`);
+    }
   }
 
   // ===========================================================================
@@ -3058,9 +3710,177 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
   }
 
 
+  // =========================================================================
+  // v2.9.0 Full-Screen Museum Lightbox (Click Painting/Chart -> Arrow Nav + 100% Zoom)
+  // =========================================================================
+  setupMuseumLightbox() {
+    this._lightboxEl = null;
+    this._lightboxKeyHandler = null;
+
+    const LIGHTBOX_SCOPE_SEL = [
+      '.callout[data-callout="art-gallery"]',
+      '.callout[data-callout="art-masonry"]',
+      '.callout[data-callout="art-diptych"]',
+      '.callout[data-callout="art-contact-sheet"]',
+      '.art-page .markdown-preview-view',
+      '.art-page .markdown-source-view',
+      '.kr-charts .markdown-preview-view',
+      '.kr-charts .markdown-source-view',
+      '.kr-scholar .markdown-preview-view',
+      '.kr-method .markdown-preview-view',
+      '.kr-theory .markdown-preview-view',
+      '.kr-guide .markdown-preview-view'
+    ].join(", ");
+
+    this.registerDomEvent(document, "click", (evt) => {
+      if (evt.button !== 0 || evt.metaKey || evt.ctrlKey || evt.altKey) return;
+      const target = evt.target;
+      if (!target || target.tagName !== "IMG") return;
+      if (target.closest(".agy-lightbox-overlay")) return;
+      if (!target.closest(LIGHTBOX_SCOPE_SEL)) return;
+      // Ignore tiny icons <= 64px
+      const nw = target.naturalWidth || target.clientWidth || 0;
+      const nh = target.naturalHeight || target.clientHeight || 0;
+      if (Math.max(nw, nh) <= 64) return;
+      // Never hijack external links intentionally wrapping an image
+      if (target.closest("a.external-link")) return;
+
+      evt.preventDefault();
+      evt.stopPropagation();
+
+      const viewRoot = target.closest(".markdown-preview-view, .markdown-source-view") || target.closest(LIGHTBOX_SCOPE_SEL);
+      const allImgs = Array.from(viewRoot ? viewRoot.querySelectorAll("img") : [target]).filter((im) => {
+        if (im.closest(".agy-lightbox-overlay")) return false;
+        const w = im.naturalWidth || im.clientWidth || 0;
+        const h = im.naturalHeight || im.clientHeight || 0;
+        return Math.max(w, h) > 64 && Boolean(im.src);
+      });
+      const idx = Math.max(0, allImgs.indexOf(target));
+      this.openMuseumLightbox(allImgs.length ? allImgs : [target], idx);
+    });
+  }
+
+  openMuseumLightbox(imgEls, startIndex = 0) {
+    this.closeMuseumLightbox();
+    const items = imgEls.map((im) => {
+      const p = im.closest("p");
+      const em = p ? p.querySelector("em") : null;
+      const embed = im.closest(".image-embed");
+      const rawAlt = (em && em.textContent) || im.alt || (embed && embed.getAttribute("src")) || "";
+      const caption = String(rawAlt).replace(/^.*\//, "").replace(/\.(png|jpe?g|webp|gif|bmp)$/i, "").trim();
+      return { src: im.currentSrc || im.src, caption: caption || "Artwork / Plate" };
+    });
+    if (!items.length) return;
+
+    let cur = Math.min(Math.max(0, startIndex), items.length - 1);
+    const overlay = document.createElement("div");
+    overlay.className = "agy-lightbox-overlay";
+
+    const stage = document.createElement("div");
+    stage.className = "agy-lightbox-stage";
+    const bigImg = document.createElement("img");
+    bigImg.className = "agy-lightbox-img";
+    stage.appendChild(bigImg);
+    overlay.appendChild(stage);
+
+    const prevBtn = document.createElement("button");
+    prevBtn.className = "agy-lightbox-nav is-prev";
+    prevBtn.textContent = "‹";
+    prevBtn.title = "Previous (←)";
+
+    const nextBtn = document.createElement("button");
+    nextBtn.className = "agy-lightbox-nav is-next";
+    nextBtn.textContent = "›";
+    nextBtn.title = "Next (→)";
+
+    if (items.length > 1) {
+      overlay.appendChild(prevBtn);
+      overlay.appendChild(nextBtn);
+    }
+
+    const hud = document.createElement("div");
+    hud.className = "agy-lightbox-hud";
+    const capEl = document.createElement("span");
+    capEl.className = "agy-lightbox-caption";
+    const cntEl = document.createElement("span");
+    cntEl.className = "agy-lightbox-counter";
+    const zoomBtn = document.createElement("button");
+    zoomBtn.className = "agy-lightbox-btn";
+    zoomBtn.textContent = "🔍 100% (Z)";
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "agy-lightbox-btn";
+    closeBtn.textContent = "✕ Esc";
+    hud.append(capEl, cntEl, zoomBtn, closeBtn);
+    overlay.appendChild(hud);
+
+    const render = () => {
+      stage.classList.remove("is-zoomed");
+      zoomBtn.textContent = "🔍 100% (Z)";
+      bigImg.src = items[cur].src;
+      capEl.textContent = items[cur].caption;
+      cntEl.textContent = `${cur + 1} / ${items.length}`;
+    };
+    const step = (delta) => {
+      if (items.length <= 1) return;
+      cur = (cur + delta + items.length) % items.length;
+      render();
+    };
+    const toggleZoom = () => {
+      const z = stage.classList.toggle("is-zoomed");
+      zoomBtn.textContent = z ? "🖼️ Fit (Z)" : "🔍 100% (Z)";
+    };
+
+    prevBtn.addEventListener("click", (e) => { e.stopPropagation(); step(-1); });
+    nextBtn.addEventListener("click", (e) => { e.stopPropagation(); step(1); });
+    zoomBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleZoom(); });
+    bigImg.addEventListener("click", (e) => { e.stopPropagation(); toggleZoom(); });
+    closeBtn.addEventListener("click", (e) => { e.stopPropagation(); this.closeMuseumLightbox(); });
+    overlay.addEventListener("click", (e) => {
+      if (e.target === overlay || e.target === stage) this.closeMuseumLightbox();
+    });
+
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.preventDefault(); this.closeMuseumLightbox(); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+      else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+      else if (e.key === "z" || e.key === "Z") { e.preventDefault(); toggleZoom(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    this._lightboxKeyHandler = onKey;
+    this._lightboxEl = overlay;
+    document.body.appendChild(overlay);
+    render();
+  }
+
+  closeMuseumLightbox() {
+    if (this._lightboxKeyHandler) {
+      window.removeEventListener("keydown", this._lightboxKeyHandler, true);
+      this._lightboxKeyHandler = null;
+    }
+    if (this._lightboxEl && this._lightboxEl.parentNode) {
+      this._lightboxEl.parentNode.removeChild(this._lightboxEl);
+    }
+    this._lightboxEl = null;
+  }
+
   onunload() {
     if (typeof this.hideSwatchBar === "function") this.hideSwatchBar();
+    if (this._activePronAudio) {
+      try {
+        this._activePronAudio.pause();
+      } catch (_) {}
+      this._activePronAudio = null;
+    }
+    if (this._pronAudioCache) {
+      for (const u of this._pronAudioCache.values()) {
+        try {
+          URL.revokeObjectURL(u);
+        } catch (_) {}
+      }
+      this._pronAudioCache.clear();
+    }
     if (typeof this._closeCitePopover === "function") this._closeCitePopover();
+    if (typeof this.closeMuseumLightbox === "function") this.closeMuseumLightbox();
     if (this._readerHookTimers) {
       for (const tid of this._readerHookTimers) window.clearTimeout(tid);
       this._readerHookTimers.clear();

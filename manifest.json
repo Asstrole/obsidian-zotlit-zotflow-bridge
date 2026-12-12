@@ -1,9 +1,9 @@
 {
   "id": "zotlit-zotflow-bridge",
   "name": "ZotLit + ZotFlow Bridge",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "minAppVersion": "1.5.0",
-  "description": "Unifies ZotLit and ZotFlow with Zotero 7 PDF-to-note drag-and-drop, inline citation popovers, standalone child-note deep-scrolling, deep-link copying, and semantic color shortcuts.",
+  "description": "Unifies ZotLit and ZotFlow with Zotero 7 PDF-to-note drag-and-drop, inline citation popovers, standalone child-note deep-scrolling, deep-link copying, and a 3-mode floating taxonomy palette (text color, highlight, colored underline, Aa formatting & audio pronunciation).",
   "author": "Asstrole",
   "authorUrl": "https://github.com/Asstrole",
   "isDesktopOnly": true
