@@ -2,11 +2,13 @@
 
 Unifies **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)** (fast local Zotero SQLite browsing & `@citekey` citations) and **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)** (bidirectional Markdown/Zotero note sync & embedded Zotero 7 PDF Reader) into a seamless side-by-side Zotero 7 research environment inside Obsidian.
 
-> **Companion Zotero 7 Desktop Plugin:** Pair with **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** so the 3-mode floating taxonomy palette (`A` Text · `🖍` Highlight · `U` Colored Underline), `Aa` text formatting dropdown, `🔊` studio audio pronunciation, `Alt+1..9` shortcuts, and 1-click Obsidian bridge buttons match 1-to-1 across Zotero 7 and Obsidian.
+> **Companion Taxonomy Palette Suite (Recommended):**
+> - **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** — standalone 3-mode floating taxonomy palette (`[A]` Text · `[🖍]` Highlight · `[U]` Colored Underline), `Aa` text formatting menu, `🔊` studio audio pronunciation, and `Alt+1..9` shortcuts (split out in `2.9.0` so non-Zotero Obsidian users can install and customize it independently, while automatically adapting highlight markup inside ZotFlow child-note tabs).
+> - **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** — identical semantic palette, note fonts, colored underlines, `Aa` formatting, pronunciation, and 1-click Obsidian launch buttons inside Zotero Desktop.
 
 ---
 
-## Key Features (`v2.8.0`)
+## Key Features (`v2.9.0`)
 
 1. **Zotero-Native PDF → Note Drag, Drop & Paste (Two-Way Round-Trip to Zotero 7)**
    - Dragging or copying a PDF highlight—or an unsaved text selection—from ZotFlow's embedded PDF Reader into an adjacent note inserts genuine Zotero `<span class="highlight" data-annotation="...">` + `<span class="citation" data-citation="...">` markup (with printed `pageLabel` and `position.rects`) that syncs back into Zotero 7 as a live, clickable PDF link.
@@ -17,13 +19,7 @@ Unifies **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)** (fast local Zote
 3. **Inline Citation Popover & `Copy Z-Link` (`Ctrl+Shift+Z`)**
    - Clicking any `(Author, Year, p. X)` citation pops up a Zotero-style mini-bar: **`📄 Open PDF (p. X)`** · **`📝 Overview`** · **`📚 Show in Zotero`** · **`🔗 Copy Z-Link`**.
    - Press `Ctrl+Shift+Z` (or right-click in any note or PDF Reader) to copy formatted `[Author, Year, p. X](zotero://open-pdf/...)` deep links.
-4. **3-Mode Floating Taxonomy Palette (`A` Text · `🖍` Highlight · `U` Colored Underline) + `Aa` Format + `🔊` Pronunciation**
-   - Full parity with **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)**: select 3+ characters in any Markdown note or standalone ZotFlow note editor to reveal the floating pill with:
-     - **3-mode segmented switcher:** `A` Text Color (`<span style="color: …">`), `🖍` Background Highlight (`<mark class="hl-…">` in Markdown notes, or native `<span style="background-color: #hex80">` inside ZotFlow synced child-note editors), and `U` Colored Underline (`<u style="text-decoration-color: …">`, syncing cleanly into Zotero 7's native underline mark).
-     - Optional shortcut digits (`1..9`) inside dots + explicit Soft Gray (`#B0B4BC`) swatch.
-     - **`Aa` Text Formatting dropdown** (Bold, Italic, Underline, Strikethrough, Sub/Superscript, Inline Code, Headings 1–3, Paragraph, Bulleted / To-do / Numbered Lists, Block Quote).
-     - **`🔤` Large Sky-Blue Headword** (`Alt+Shift+5`, clean without forced underline), **`🧹` Clear** (`Alt+0`, clears color, highlight & colored underline), and **`🔊` Studio Audio Pronunciation** (5-tier live US audio + offline fallback).
-5. **Media, Snapshot & OneNote Link Rescuers**
+4. **Media, Snapshot & OneNote Link Rescuers**
    - Launches `.wav` / `.mp3` Zotero audio attachments and `.html` snapshots in your system player/browser instead of crashing the PDF reader, launches linked Excalidraw Visual Books from ZotLit in 1 click, and repairs OneNote-mangled `http://zotero://...` links automatically.
 
 ---
@@ -36,6 +32,7 @@ Unifies **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)** (fast local Zote
    ```text
    Asstrole/obsidian-zotlit-zotflow-bridge
    ```
+   *(Optionally also add `Asstrole/obsidian-taxonomy-notetaker` for the matching floating taxonomy palette.)*
 3. Enable **ZotLit + ZotFlow Bridge** under **Settings → Community plugins**.
 
 ### Option B — Manual Release Install
