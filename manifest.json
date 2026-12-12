@@ -1,7 +1,7 @@
 {
   "id": "zotlit-zotflow-bridge",
   "name": "ZotLit + ZotFlow Bridge",
-  "version": "2.9.0",
+  "version": "2.9.1",
   "minAppVersion": "1.5.0",
   "description": "Unifies ZotLit and ZotFlow with Zotero 7 PDF-to-note drag-and-drop, inline citation popovers, standalone child-note deep-scrolling, and Copy Z-Link deep links. Pairs cleanly with Taxonomy Note-Taker.",
   "author": "Asstrole",
