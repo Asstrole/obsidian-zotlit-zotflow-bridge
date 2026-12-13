@@ -11,6 +11,7 @@ const DEFAULT_SETTINGS = {
   zoteroNativeDragDrop: true,
   readerInsertPill: true,
   openPdfInAdjacentPane: true,
+  autoSyncZotFlowOnMiss: true,
   zoteroLibraryIdOverride: "",
 };
 
@@ -408,6 +409,18 @@ class ZotLitZotFlowBridgeSettingTab extends PluginSettingTab {
       .setName("Taxonomy Color Palette & Floating Bar")
       .setDesc(
         "The 3-mode floating taxonomy palette (A Text · 🖍 Highlight · U Colored Underline · Aa Formatting · 🔊 Pronunciation) and Alt+1..9 shortcuts now live in the standalone companion plugin “Taxonomy Note-Taker” (Asstrole/obsidian-taxonomy-notetaker)."
+      );
+
+    new Setting(containerEl)
+      .setName("Auto-Sync ZotFlow Before Opening Missing or Newer Items")
+      .setDesc(
+        "Automatically runs ZotFlow Sync before opening an obsidian://zotflow deep link (or note link) whenever the target item is missing or older than Zotero's version in ZotFlow's local cache, preventing blank Zotero Note tabs and 'item not found' errors."
+      )
+      .addToggle((tg) =>
+        tg.setValue(this.plugin.settings.autoSyncZotFlowOnMiss).onChange(async (val) => {
+          this.plugin.settings.autoSyncZotFlowOnMiss = val;
+          await this.plugin.saveSettings();
+        })
       );
 
     new Setting(containerEl)
@@ -2784,6 +2797,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       }
     });
     this.setupMuseumLightbox();
+    this.installZotFlowProtocolSyncGuard();
   }
 
   async playWordPronunciation(rawWord, triggerEl = null) {
@@ -3000,6 +3014,8 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
 
   async openZotFlowReader(libraryID, attKey, navigation, sourceLeaf) {
     const key = String(attKey || "").toUpperCase();
+    const ready = await this.ensureZotFlowItemReady(libraryID, key, { type: "open-attachment" });
+    if (!ready.ok) return null;
     let leaf = this.findReaderLeaf(libraryID, key);
     if (!leaf) {
       leaf = this.settings.openPdfInAdjacentPane ? this.getAdjacentLeaf(sourceLeaf) : this.app.workspace.getLeaf("tab");
@@ -3029,8 +3045,14 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     );
   }
 
-  async openZotFlowNoteEditor(libraryID, noteKey) {
+  async openZotFlowNoteEditor(libraryID, noteKey, opts = {}) {
     const key = String(noteKey || "").toUpperCase();
+    const ready = await this.ensureZotFlowItemReady(libraryID, key, {
+      type: "open-item-note",
+      minVersion: opts.minVersion || 0,
+      forceCheck: Boolean(opts.forceCheck),
+    });
+    if (!ready.ok) return null;
     let leaf = this.findNoteEditorLeaf(libraryID, key);
     if (leaf) {
       this.app.workspace.setActiveLeaf(leaf, { focus: true });
@@ -3041,6 +3063,270 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     await leaf.setViewState({ type: ZF_NOTE_VIEW, active: true, state: { libraryID: Number(libraryID), noteKey: key } });
     await this.app.workspace.revealLeaf(leaf);
     return leaf;
+  }
+
+  // =========================================================================
+  // ZotFlow Auto-Sync Guard (prevents blank tabs / 'item not found' on stale cache)
+  // =========================================================================
+  async readZotFlowCacheState(libraryID, itemKey) {
+    const libNum = Number(libraryID);
+    const keyStr = String(itemKey || "").trim();
+    if (!Number.isFinite(libNum) || !keyStr || typeof indexedDB === "undefined") {
+      return { available: false, item: null, lib: null };
+    }
+    try {
+      if (typeof indexedDB.databases === "function") {
+        const dbs = await indexedDB.databases();
+        if (!Array.isArray(dbs) || !dbs.some((d) => d && d.name === "zotflow-dev")) {
+          return { available: false, item: null, lib: null };
+        }
+      }
+    } catch (_) {}
+    return await new Promise((resolve) => {
+      let req;
+      try {
+        req = indexedDB.open("zotflow-dev");
+      } catch (_) {
+        resolve({ available: false, item: null, lib: null });
+        return;
+      }
+      req.onupgradeneeded = (ev) => {
+        try {
+          ev.target.transaction.abort();
+        } catch (_) {}
+      };
+      req.onerror = () => resolve({ available: false, item: null, lib: null });
+      req.onsuccess = () => {
+        const db = req.result;
+        try {
+          if (!db.objectStoreNames.contains("items") || !db.objectStoreNames.contains("libraries")) {
+            db.close();
+            resolve({ available: false, item: null, lib: null });
+            return;
+          }
+          const tx = db.transaction(["items", "libraries"], "readonly");
+          const itemReq = tx.objectStore("items").get([libNum, keyStr]);
+          const libReq = tx.objectStore("libraries").get(libNum);
+          let itemVal = null;
+          let libVal = null;
+          itemReq.onsuccess = () => {
+            itemVal = itemReq.result || null;
+          };
+          libReq.onsuccess = () => {
+            libVal = libReq.result || null;
+          };
+          tx.oncomplete = () => {
+            try {
+              db.close();
+            } catch (_) {}
+            resolve({ available: true, item: itemVal, lib: libVal });
+          };
+          tx.onerror = tx.onabort = () => {
+            try {
+              db.close();
+            } catch (_) {}
+            resolve({ available: false, item: null, lib: null });
+          };
+        } catch (_) {
+          try {
+            db.close();
+          } catch (__) {}
+          resolve({ available: false, item: null, lib: null });
+        }
+      };
+    });
+  }
+
+  async ensureZotFlowItemReady(libraryID, itemKey, opts = {}) {
+    const zf = this.getZotFlow();
+    if (!zf) return { ok: true, skipped: true };
+    const libNum = Number(libraryID);
+    const keyStr = String(itemKey || "").trim();
+    const type = String(opts.type || "open-item-note");
+    const minVersion = Number(opts.minVersion) || 0;
+    const forceCheck = Boolean(opts.forceCheck);
+    if (!Number.isFinite(libNum) || !keyStr) return { ok: true, skipped: true };
+
+    const state = await this.readZotFlowCacheState(libNum, keyStr);
+    if (!state.available) return { ok: true, skipped: true };
+
+    const hasExpectedType = (it) => Boolean(it && (type !== "open-item-note" || it.itemType === "note"));
+    const isFreshEnough = (it) => !minVersion || (Number(it?.version) || 0) >= minVersion;
+
+    if (hasExpectedType(state.item) && isFreshEnough(state.item) && !forceCheck) {
+      return { ok: true, synced: false, item: state.item };
+    }
+
+    const libsCfg = zf.settings?.librariesConfig;
+    if (!state.item && libsCfg && typeof libsCfg === "object" && Object.keys(libsCfg).length > 0 && !libsCfg[String(libNum)]) {
+      new Notice(
+        `Zotero library ${libNum} is not enabled in ZotFlow settings for this vault — enable it in ZotFlow Settings or open the matching vault.`,
+        8000
+      );
+      return { ok: false, reason: "library-not-configured" };
+    }
+
+    if (this.settings?.autoSyncZotFlowOnMiss === false) {
+      return { ok: true, skipped: true };
+    }
+
+    if (!this.app.commands?.commands?.["zotflow:sync-all-libraries"]) {
+      return { ok: true, skipped: true };
+    }
+
+    const pendingKey = `${type}:${libNum}:${keyStr}`;
+    if (!this._zotflowPendingSyncs) this._zotflowPendingSyncs = new Map();
+    if (this._zotflowPendingSyncs.has(pendingKey)) {
+      return await this._zotflowPendingSyncs.get(pendingKey);
+    }
+
+    const runWait = (async () => {
+      const beforeSyncedAt = String(state.lib?.syncedAt || "");
+      const beforeItemVersion = Number(state.lib?.itemVersion) || 0;
+      const startedAt = Date.now();
+      const maxWaitMs = 60000;
+      const notice = new Notice("🔄 Syncing ZotFlow to fetch latest Zotero item…", 0);
+
+      try {
+        if (!this._zotflowLastSyncTriggerAt || startedAt - this._zotflowLastSyncTriggerAt > 15000) {
+          this._zotflowLastSyncTriggerAt = startedAt;
+          try {
+            await this.app.commands.executeCommandById("zotflow:sync-all-libraries");
+          } catch (_) {}
+        }
+
+        let cur = state;
+        while (Date.now() - startedAt < maxWaitMs) {
+          await new Promise((r) => window.setTimeout(r, 400));
+          cur = await this.readZotFlowCacheState(libNum, keyStr);
+          if (hasExpectedType(cur.item) && isFreshEnough(cur.item)) {
+            return { ok: true, synced: true, item: cur.item };
+          }
+          const syncedAtChanged = Boolean(cur.lib?.syncedAt && cur.lib.syncedAt !== beforeSyncedAt);
+          const libVersionAdvanced = Boolean(
+            cur.lib && Number(cur.lib.itemVersion) > beforeItemVersion && Date.now() - startedAt > 1200
+          );
+          if (syncedAtChanged || libVersionAdvanced) {
+            await new Promise((r) => window.setTimeout(r, 250));
+            cur = await this.readZotFlowCacheState(libNum, keyStr);
+            break;
+          }
+          const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
+          if (elapsedSec >= 3 && typeof notice.setMessage === "function") {
+            notice.setMessage(`🔄 Syncing ZotFlow from Zotero… (${elapsedSec}s)`);
+          }
+        }
+
+        if (hasExpectedType(cur.item)) {
+          return { ok: true, synced: true, item: cur.item };
+        }
+
+        const didComplete = Boolean(cur.lib?.syncedAt && cur.lib.syncedAt !== beforeSyncedAt);
+        if (didComplete) {
+          new Notice(
+            `Zotero item ${keyStr} was not found even after syncing ZotFlow — verify Zotero Sync has finished uploading this item.`,
+            8000
+          );
+        } else {
+          new Notice(
+            `ZotFlow sync is still running or could not complete (check ZotFlow Activity Center / API key) — item ${keyStr} is not cached yet.`,
+            8000
+          );
+        }
+        return { ok: false, reason: didComplete ? "not-found-after-sync" : "sync-timeout" };
+      } finally {
+        try {
+          notice.hide();
+        } catch (_) {}
+      }
+    })();
+
+    this._zotflowPendingSyncs.set(pendingKey, runWait);
+    try {
+      return await runWait;
+    } finally {
+      this._zotflowPendingSyncs.delete(pendingKey);
+    }
+  }
+
+  installZotFlowProtocolSyncGuard() {
+    const ph = this.app?.workspace?.protocolHandler;
+    if (!ph || !ph.handlers || typeof ph.handlers.get !== "function") return;
+    if (this._zotflowProtocolGuardInstalled) return;
+    this._zotflowProtocolGuardInstalled = true;
+
+    const wrapHandler = (origFn) => {
+      if (typeof origFn !== "function" || origFn.__agyZotFlowWrapped) return origFn;
+      const wrapped = async (params) => {
+        try {
+          const type = String(params?.type || "");
+          const libId = parseInt(params?.libraryID, 10);
+          const key = String(params?.key || "").trim();
+          const minVersion = parseInt(params?.v || "0", 10) || 0;
+          const forceCheck = params?.sync === "1";
+          if (
+            Number.isFinite(libId) &&
+            key &&
+            (type === "open-item-note" ||
+              type === "open-note" ||
+              type === "open-attachment" ||
+              type === "open-annotation")
+          ) {
+            const res = await this.ensureZotFlowItemReady(libId, key, { type, minVersion, forceCheck });
+            if (!res.ok) return;
+          }
+        } catch (_) {}
+        return await origFn(params);
+      };
+      wrapped.__agyZotFlowWrapped = true;
+      wrapped.__agyZotFlowOrig = origFn;
+      return wrapped;
+    };
+
+    const wrapExisting = () => {
+      const cur = ph.handlers.get("zotflow");
+      if (typeof cur === "function" && !cur.__agyZotFlowWrapped) {
+        ph.handlers.set("zotflow", wrapHandler(cur));
+      }
+    };
+
+    const origRegister = ph.register;
+    const origUnregister = ph.unregister;
+
+    if (typeof origRegister === "function") {
+      ph.register = function (action, handler) {
+        if (action === "zotflow" && typeof handler === "function" && !handler.__agyZotFlowWrapped) {
+          return origRegister.call(this, action, wrapHandler(handler));
+        }
+        return origRegister.call(this, action, handler);
+      };
+    }
+
+    if (typeof origUnregister === "function") {
+      ph.unregister = function (action, handler) {
+        if (action === "zotflow" && handler) {
+          const cur = this.handlers.get("zotflow");
+          if (cur && cur.__agyZotFlowWrapped && cur.__agyZotFlowOrig === handler) {
+            this.handlers.delete("zotflow");
+            return;
+          }
+        }
+        return origUnregister.call(this, action, handler);
+      };
+    }
+
+    wrapExisting();
+    this.app.workspace.onLayoutReady(() => wrapExisting());
+
+    this.register(() => {
+      if (ph.register !== origRegister) ph.register = origRegister;
+      if (ph.unregister !== origUnregister) ph.unregister = origUnregister;
+      const cur = ph.handlers.get("zotflow");
+      if (cur && cur.__agyZotFlowWrapped && typeof cur.__agyZotFlowOrig === "function") {
+        ph.handlers.set("zotflow", cur.__agyZotFlowOrig);
+      }
+      this._zotflowProtocolGuardInstalled = false;
+    });
   }
 
   getNoteEditorApi(leaf) {
