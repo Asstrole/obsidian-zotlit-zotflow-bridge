@@ -2,25 +2,39 @@
 
 Unifies **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)** (fast local Zotero SQLite browsing & `@citekey` citations) and **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)** (bidirectional Markdown/Zotero note sync & embedded Zotero 7 PDF Reader) into a seamless side-by-side Zotero 7 research environment inside Obsidian.
 
-> **Companion Taxonomy Palette Suite (Recommended):**
-> - **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** — standalone 3-mode floating taxonomy palette (`[A]` Text · `[🖍]` Highlight · `[U]` Colored Underline), `Aa` text formatting menu, `🔊` studio audio pronunciation, and `Alt+1..9` shortcuts (split out in `2.9.0` so non-Zotero Obsidian users can install and customize it independently, while automatically adapting highlight markup inside ZotFlow child-note tabs).
-> - **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** — identical semantic palette, note fonts, colored underlines, `Aa` formatting, pronunciation, and 1-click Obsidian launch buttons inside Zotero Desktop.
+> **Complete Zotero 7 ⇄ Obsidian Research Suite:**
+> - **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** — standalone 3-mode floating semantic palette (`[A]` Text · `[🖍]` Highlight · `[U]` Colored Underline), `Aa` formatting, `🔊` pronunciation, and colored `[!tnt-1..9]` summary boxes for Notes, ZotLit & ZotFlow PDFs.
+> - **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** — identical semantic palette, note fonts (`F`), colored summary notes, and 1-click Obsidian launch inside Zotero Desktop.
+> - **[Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** — optional verbatim-grounded AI first-pass PDF highlighter and colored summary builder (Gemini BYOK or 100% local Ollama).
+
+![ZotLit + ZotFlow Bridge Unified Ecosystem](docs/ecosystem.svg)
 
 ---
 
-## Key Features (`v2.9.0`)
+## Feature Summary
 
-1. **Zotero-Native PDF → Note Drag, Drop & Paste (Two-Way Round-Trip to Zotero 7)**
-   - Dragging or copying a PDF highlight—or an unsaved text selection—from ZotFlow's embedded PDF Reader into an adjacent note inserts genuine Zotero `<span class="highlight" data-annotation="...">` + `<span class="citation" data-citation="...">` markup (with printed `pageLabel` and `position.rects`) that syncs back into Zotero 7 as a live, clickable PDF link.
-   - Injects a clickable & draggable **`📥 Add to Note`** pill directly into the PDF Reader's selection popover, annotation sidebar headers, and right-click context menu.
-2. **Autonomous Standalone Child-Note Tabs & Fuzzy Heading Deep-Scroll**
-   - Clicking a Zotero child note in ZotLit (`zotero://note/...`) or an inter-note link (`open-item-note`) opens ZotFlow's standalone child-note editor tab (`Alt+Click` opens the combined parent literature note; `Shift+Click` opens Zotero Desktop) and fuzzy-scrolls directly to target `#` / `##` / `###` headings even when wrapped in `<span class="highlight">`.
-   - Clicking PDF links (`open-attachment`, `open-annotation`, or raw `<span data-annotation>` quotes) opens the PDF in the **adjacent split pane** with exact highlight `rects` spotlighting so your note stays visible side-by-side.
-3. **Inline Citation Popover & `Copy Z-Link` (`Ctrl+Shift+Z`)**
-   - Clicking any `(Author, Year, p. X)` citation pops up a Zotero-style mini-bar: **`📄 Open PDF (p. X)`** · **`📝 Overview`** · **`📚 Show in Zotero`** · **`🔗 Copy Z-Link`**.
-   - Press `Ctrl+Shift+Z` (or right-click in any note or PDF Reader) to copy formatted `[Author, Year, p. X](zotero://open-pdf/...)` deep links.
-4. **Media, Snapshot & OneNote Link Rescuers**
-   - Launches `.wav` / `.mp3` Zotero audio attachments and `.html` snapshots in your system player/browser instead of crashing the PDF reader, launches linked Excalidraw Visual Books from ZotLit in 1 click, and repairs OneNote-mangled `http://zotero://...` links automatically.
+| Feature | What it does |
+|---|---|
+| **2-Way PDF → Note Drag, Drop & Paste** | Dragging or copying a PDF highlight—or unsaved text selection—from ZotFlow's embedded PDF Reader into an adjacent note inserts genuine Zotero `<span class="highlight" data-annotation="...">` + `<span class="citation" data-citation="...">` markup (preserving printed `pageLabel` and `position.rects`) that syncs back into Zotero 7 as a live, clickable PDF link. |
+| **Clickable & Draggable `📥 Add to Note` Pill** | Injected directly into the PDF Reader's text-selection popover, annotation sidebar cards, and right-click context menu for one-click quote insertion into the adjacent note. |
+| **Autonomous Standalone Child-Note Tabs** | Clicking a Zotero child note in ZotLit (`zotero://note/...`) or an inter-note link (`open-item-note`) opens ZotFlow's standalone child-note editor tab directly (`Alt+Click` opens the combined literature note; `Shift+Click` opens Zotero Desktop) with automatic fuzzy deep-scroll to `#` / `##` / `###` headings. |
+| **Smart Adjacent Split-Pane PDF Routing** | Clicking any PDF link (`open-attachment`, `open-annotation`, or raw `<span data-annotation>` quote) opens the PDF in the **adjacent split pane** and spotlights the exact highlight `rects` so your active note stays open side-by-side. |
+| **Inline Citation Popover & `Copy Z-Link` (`Ctrl+Shift+Z`)** | Clicking any `(Author, Year, p. X)` citation opens a Zotero-style mini-bar: **`📄 Open PDF (p. X)`** · **`📝 Overview`** · **`📚 Show in Zotero`** · **`🔗 Copy Z-Link`**. Press `Ctrl+Shift+Z` (or right-click) to copy `[Author, Year, p. X](zotero://open-pdf/...)` deep links. |
+| **Media, HTML Snapshot, Excalidraw & OneNote Rescuers** | Opens `.wav` / `.mp3` Zotero audio files and `.html` snapshots in your system player/browser instead of crashing the PDF reader, opens linked Excalidraw Visual Books from ZotLit in 1 click, and repairs OneNote-mangled `http://zotero://...` URLs automatically. |
+
+---
+
+## How-To Workflows
+
+### Side-by-Side PDF Reading & Note-Taking
+1. Open any literature note or standalone Zotero child note in Obsidian.
+2. Click any PDF link (`open-attachment`, `open-annotation`, or citation popover **`📄 Open PDF`**) — the PDF opens cleanly in the adjacent split pane without replacing your note.
+3. Highlight a passage in the PDF and drag it (or click **`📥 Add to Note`**) straight into your note. The inserted quote retains full Zotero metadata so it stays linked both in Obsidian and inside Zotero 7.
+
+### Opening Child Notes From ZotLit
+- **Regular Click** on a child note link → opens ZotFlow's standalone child-note editor tab (ready for instant color-coding with [Taxonomy Note-Taker](https://github.com/Asstrole/obsidian-taxonomy-notetaker)).
+- **`Alt+Click`** → opens the parent Markdown literature note.
+- **`Shift+Click`** → reveals the note directly in Zotero Desktop.
 
 ---
 
@@ -32,7 +46,7 @@ Unifies **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)** (fast local Zote
    ```text
    Asstrole/obsidian-zotlit-zotflow-bridge
    ```
-   *(Optionally also add `Asstrole/obsidian-taxonomy-notetaker` for the matching floating taxonomy palette.)*
+   *(Recommended companions: `Asstrole/obsidian-taxonomy-notetaker` and `Asstrole/obsidian-taxonomy-triage`.)*
 3. Enable **ZotLit + ZotFlow Bridge** under **Settings → Community plugins**.
 
 ### Option B — Manual Release Install
