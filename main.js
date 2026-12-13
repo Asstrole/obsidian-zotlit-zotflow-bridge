@@ -1600,33 +1600,90 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       if (!citekey) return { artwork: null, classic: null };
       const ckClean = String(citekey).replace(/^@/, "").trim();
       if (!ckClean) return { artwork: null, classic: null };
-      const needle = `(${ckClean}).excalidraw`;
+      const ckLower = ckClean.toLowerCase();
+      const needle = `(${ckLower}).excalidraw`;
       let artwork = null;
       let classic = null;
+      let genericMatch = null;
       for (const f of this.app.vault.getMarkdownFiles()) {
-        if (f.path.startsWith("_Visual_Summaries_Artwork/") && f.name.includes(needle)) artwork = f;
-        else if (f.path.startsWith("_Visual_Summaries/") && f.name.includes(needle)) classic = f;
+        const lowerName = f.name.toLowerCase();
+        if (!lowerName.endsWith(".excalidraw.md")) continue;
+        if (f.path.startsWith("_Visual_Summaries_Artwork/") && lowerName.includes(needle)) {
+          artwork = f;
+        } else if (f.path.startsWith("_Visual_Summaries/") && lowerName.includes(needle)) {
+          classic = f;
+        } else if (!genericMatch) {
+          const fmCk = String(this.app.metadataCache?.getFileCache?.(f)?.frontmatter?.citekey || "")
+            .replace(/^@/, "")
+            .trim()
+            .toLowerCase();
+          if (lowerName.includes(needle) || (fmCk && fmCk === ckLower)) {
+            genericMatch = f;
+          }
+        }
       }
+      if (!artwork && !classic && genericMatch) artwork = genericMatch;
+      else if (artwork && !classic && genericMatch) classic = genericMatch;
       return { artwork, classic };
     };
 
-    this.findVisualBookByText = (rawText) => {
-      if (!rawText) return null;
-      const ckParen = rawText.match(/\(([A-Za-z0-9_:-]{6,90})\)/);
+    this.findVisualBookByText = (rawText, rawHref = "") => {
+      const text = String(rawText || "");
+      const href = String(rawHref || "");
+      const combined = `${href} ${text}`;
+
+      // 1. Direct obsidian://open?vault=...&file=<encodedPath> URL resolution
+      const uriMatch = combined.match(/obsidian:\/\/open\?[^)\s"'<>]*[?&]file=([^&\s"'<>)]+)/i);
+      if (uriMatch) {
+        try {
+          const decoded = decodeURIComponent(uriMatch[1]).replace(/^\/+/, "");
+          const candidates = [decoded];
+          if (!decoded.toLowerCase().endsWith(".md")) candidates.push(`${decoded}.md`);
+          if (!decoded.toLowerCase().endsWith(".excalidraw.md")) candidates.push(`${decoded}.excalidraw.md`);
+          for (const cand of candidates) {
+            const direct = this.app.vault.getAbstractFileByPath(cand);
+            if (direct && typeof direct.extension === "string") return direct;
+          }
+        } catch (_) {}
+      }
+
+      if (!text) return null;
+
+      // 2. Citekey in parentheses (prioritizes _Visual_Summaries_Artwork/ -> _Visual_Summaries/ -> any .excalidraw.md)
+      const ckParen = text.match(/\(([A-Za-z0-9_:-]{6,90})\)/);
       if (ckParen) {
         const vb = this.findVisualBooksForCitekey(ckParen[1]);
         if (vb.artwork || vb.classic) return vb.artwork || vb.classic;
       }
-      const vsaMatch = rawText.match(/(VSA?\s+—\s+[^\n\r|]+)/i);
-      if (vsaMatch) {
-        const prefix = vsaMatch[1].replace(/\.excalidraw(?:\.md)?$/i, "").trim().toLowerCase();
-        for (const f of this.app.vault.getMarkdownFiles()) {
-          if (
-            (f.path.startsWith("_Visual_Summaries_Artwork/") || f.path.startsWith("_Visual_Summaries/")) &&
-            f.name.toLowerCase().includes(prefix)
-          ) {
-            return f;
-          }
+
+      // 3. Match "🎨 Visual Book (Excalidraw): <Title>" or "VSA? — <Title>" across prioritized folders & any .excalidraw.md
+      let titleNeedle = "";
+      const vbTitleMatch = text.match(/🎨\s*Visual Book(?:\s*\(Excalidraw\))?\s*:\s*([^\n\r|]+)/i);
+      if (vbTitleMatch) {
+        titleNeedle = vbTitleMatch[1].replace(/\.excalidraw(?:\.md)?$/i, "").trim().toLowerCase();
+      } else {
+        const vsaMatch = text.match(/(VSA?\s+—\s+[^\n\r|]+)/i);
+        if (vsaMatch) {
+          titleNeedle = vsaMatch[1].replace(/\.excalidraw(?:\.md)?$/i, "").trim().toLowerCase();
+        }
+      }
+      if (titleNeedle) {
+        const excalidrawFiles = this.app.vault
+          .getMarkdownFiles()
+          .filter((f) => f.name.toLowerCase().endsWith(".excalidraw.md"));
+        const buckets = [
+          excalidrawFiles.filter((f) => f.path.startsWith("_Visual_Summaries_Artwork/")),
+          excalidrawFiles.filter((f) => f.path.startsWith("_Visual_Summaries/")),
+          excalidrawFiles.filter(
+            (f) => !f.path.startsWith("_Visual_Summaries_Artwork/") && !f.path.startsWith("_Visual_Summaries/")
+          ),
+        ];
+        for (const bucket of buckets) {
+          const hit = bucket.find((f) => {
+            const stem = f.basename.replace(/\.excalidraw$/i, "").toLowerCase();
+            return stem === titleNeedle || f.name.toLowerCase().includes(titleNeedle) || titleNeedle.includes(stem);
+          });
+          if (hit) return hit;
         }
       }
       return null;
@@ -2072,15 +2129,20 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
 
         const sourceLeaf = this.findLeafForElement(evt.target) || this.app.workspace.activeLeaf;
 
-        // 0. ZotLit Clicking "🎨 Visual Book (Excalidraw): VSA — ..." Child Attachments!
+        // 0. ZotLit Clicking "🎨 Visual Book (Excalidraw): ..." Child Attachments!
         const zotlitRow = evt.target?.closest?.("li, a, button, [role='treeitem'], [role='row']");
         if (zotlitRow && !evt.target?.closest?.(".agy-litnote-jumpbar, .agy-zotlit-visual-btn")) {
           const rowTxt = (zotlitRow.textContent || "").trim();
+          const rowHref =
+            zotlitRow.getAttribute?.("href") ||
+            zotlitRow.querySelector?.("a[href]")?.getAttribute?.("href") ||
+            "";
+          const isObsExcalidrawUri = /obsidian:\/\/open\?[^)\s]*excalidraw/i.test(rowHref);
           if (
-            (rowTxt.includes("🎨 Visual Book") || /^VSA?\s+—\s+/i.test(rowTxt)) &&
+            (isObsExcalidrawUri || rowTxt.includes("🎨 Visual Book") || /^VSA?\s+—\s+/i.test(rowTxt)) &&
             rowTxt.length < 220
           ) {
-            const vbFile = this.findVisualBookByText(rowTxt);
+            const vbFile = this.findVisualBookByText(rowTxt, rowHref);
             if (vbFile) {
               evt.preventDefault();
               evt.stopPropagation();
