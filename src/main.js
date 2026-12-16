@@ -568,13 +568,66 @@ function formatTrueColorDotHtml(hex) {
 // =============================================================================
 // v3.0.0 M6 Pure Helpers: Colored-Underline Reconciliation & <50ms Search Filter
 // =============================================================================
+function setObsTip(el, text, pos = "top") {
+  if (!el || typeof el.setAttribute !== "function") return;
+  try {
+    el.removeAttribute("title");
+  } catch (_) {}
+  const clean = String(text || "").trim();
+  if (clean) {
+    el.setAttribute("aria-label", clean);
+    el.setAttribute("data-tooltip-position", pos);
+  }
+}
+
+function findBalancedAnnotationSpans(src) {
+  const s = String(src || "");
+  const out = [];
+  const openRe = /<span\b([^>]*data-annotation="([^"]+)"[^>]*)>/gi;
+  const tokRe = /<span\b[^>]*>|<\/span>/gi;
+  let om;
+  while ((om = openRe.exec(s))) {
+    const attrs = om[1] || "";
+    const clsM = attrs.match(/class="[^"]*\b(highlight|underline)\b[^"]*"/i);
+    if (!clsM) continue;
+    const innerStart = om.index + om[0].length;
+    const scanLimit = Math.min(s.length, innerStart + 24000);
+    tokRe.lastIndex = innerStart;
+    let depth = 1;
+    let closeStart = -1;
+    let closeEnd = -1;
+    let tm;
+    while ((tm = tokRe.exec(s))) {
+      if (tm.index >= scanLimit) break;
+      if (tm[0].startsWith("</")) {
+        depth--;
+        if (depth === 0) {
+          closeStart = tm.index;
+          closeEnd = tm.index + tm[0].length;
+          break;
+        }
+      } else {
+        depth++;
+      }
+    }
+    if (closeStart < 0) continue;
+    out.push({
+      kind: clsM[1].toLowerCase(),
+      encodedMeta: om[2],
+      innerHtml: s.slice(innerStart, closeStart),
+    });
+    openRe.lastIndex = closeEnd;
+  }
+  return out;
+}
+
 function extractColoredUnderlinesFromHtml(html) {
   const src = String(html || "");
   const out = [];
-  const re = /<u\b([^>]*style=["'][^"']*text-decoration-color\s*:\s*([^;"'\s]+)[^"']*["'][^>]*)>([\s\S]*?)<\/u>/gi;
+  const re = /<u\b([^>]*style=["'][^"']*text-decoration-color\s*:\s*([^;"']+)[^"']*["'][^>]*)>([\s\S]*?)<\/u>/gi;
   let m;
   while ((m = re.exec(src))) {
-    const color = normalizeHexColor(m[2]);
+    const color = normalizeHexColor(String(m[2] || "").trim());
     const text = plainMarkdownLine(m[3]);
     if (color && text) {
       out.push({ text, normalized: normalizeForMatch(text), color });
@@ -1293,25 +1346,29 @@ class ZotLitAdapter {
       hits.push({ parentBar, anchorBtn, panelRoot, citekey, itemKey });
     };
 
-    // Strategy 1: Structural ZotLit view containers
+    // Strategy 1: Structural ZotLit view containers (explicitly excluding ZotFlow Reader & Bridge drawers!)
     const zotlitContainers = rootDoc.querySelectorAll(
-      "[data-type*='zotlit'] .view-content, [data-type*='zotero'] .view-content, .zotlit-library-view, .zotlit-item-details"
+      "[data-type*='zotlit']:not([data-type*='zotflow']) .view-content, .zotlit-library-view, .zotlit-item-details"
     );
     zotlitContainers.forEach((panelRoot) => {
-      const actionBar =
-        panelRoot.querySelector("[class*='action'], [class*='toolbar'], [class*='header'] button")?.parentElement ||
-        panelRoot.querySelector("button")?.parentElement;
+      if (panelRoot.closest?.("[data-type*='zotflow'], .bridge-reader-drawer")) return;
+      const candBtn =
+        panelRoot.querySelector("[class*='action'] button, [class*='toolbar'] button, [class*='header'] button") ||
+        panelRoot.querySelector("button");
+      if (!candBtn || candBtn.closest?.(".bridge-reader-drawer, .bridge-zotlit-actionbar")) return;
+      const actionBar = candBtn.parentElement;
       if (actionBar) {
         const anchorBtn =
           Array.from(actionBar.querySelectorAll("button")).find((b) =>
             /literature note|open note/i.test(b.textContent || b.getAttribute("aria-label") || "")
-          ) || actionBar.querySelector("button");
+          ) || candBtn;
         pushHit(actionBar, anchorBtn, panelRoot);
       }
     });
 
     // Strategy 2: Resilient button label fallback (backward-compatible with ZotLit 2.2.x)
     rootDoc.querySelectorAll("button").forEach((btn) => {
+      if (btn.closest?.("[data-type*='zotflow'], .bridge-reader-drawer, .bridge-zotlit-actionbar")) return;
       const lbl = (btn.textContent || btn.getAttribute("aria-label") || "").trim();
       if (!/^open literature note$/i.test(lbl)) return;
       const parentBar = btn.parentElement;
@@ -1623,19 +1680,27 @@ class ZoteroDataWaterfall {
 
   // Library-wide annotation + child-note harvester via 3-Tier Waterfall (streaming openCursor scan)
   async collectSearchIndex(opts = {}) {
-    const maxItems = opts.limit || 4000;
+    const maxItems = opts.limit || 8000;
     const entries = [];
     const parentLookup = new Map();
+    const attToParent = new Map();
 
-    // Tier 1: ZotFlow IDB streaming cursor
+    // Tier 1: ZotFlow IDB streaming cursor (index parent & attachment maps inline so attachments never eat limit!)
     const t1 = await this.zfAdapter.streamItemsByCursor({
-      limit: maxItems * 2,
-      maxScanned: 30000,
+      limit: maxItems,
+      maxScanned: opts.maxScanned || 150000,
       predicate: (rec) => {
         if (!rec || rec.trashed === true || rec.trashed === 1 || rec.deleted === true) return false;
         const it = String(rec.itemType || rec.raw?.data?.itemType || "");
-        if (it === "annotation" || it === "note" || it === "attachment") return true;
-        if (it && it !== "attachment") {
+        if (it === "annotation" || it === "note") return true;
+        if (it === "attachment") {
+          attToParent.set(`${rec.libraryID}:${String(rec.key || "").toUpperCase()}`, {
+            parentItem: String(rec.parentItem || rec.raw?.data?.parentItem || "").toUpperCase(),
+            title: String(rec.raw?.data?.title || rec.title || rec.raw?.data?.filename || ""),
+          });
+          return false;
+        }
+        if (it) {
           const k = `${rec.libraryID}:${String(rec.key || "").toUpperCase()}`;
           const d = rec.raw?.data || rec;
           parentLookup.set(k, {
@@ -1651,16 +1716,6 @@ class ZoteroDataWaterfall {
     });
 
     if (t1.available && t1.items.length > 0) {
-      const attToParent = new Map();
-      for (const r of t1.items) {
-        const it = String(r.itemType || r.raw?.data?.itemType || "");
-        if (it === "attachment") {
-          attToParent.set(`${r.libraryID}:${String(r.key || "").toUpperCase()}`, {
-            parentItem: String(r.parentItem || r.raw?.data?.parentItem || "").toUpperCase(),
-            title: String(r.raw?.data?.title || r.title || r.raw?.data?.filename || ""),
-          });
-        }
-      }
       for (const r of t1.items) {
         const it = String(r.itemType || r.raw?.data?.itemType || "");
         if (it !== "annotation" && it !== "note") continue;
@@ -1783,17 +1838,16 @@ class ZoteroDataWaterfall {
         const libId = String(fm["library-id"] || this.plugin?.getZoteroLibraryId?.() || "0");
         const libPath = this.zfAdapter.getLibraryType(libId, f);
         const txt = await this.app.vault.cachedRead(f);
-        const re = /<span class="(highlight|underline)"[^>]*data-annotation="([^"]+)"[^>]*>([\s\S]*?)<\/span>/gi;
-        let m;
-        while ((m = re.exec(txt))) {
+        const spans = findBalancedAnnotationSpans(txt);
+        for (const sp of spans) {
           try {
-            const dec = JSON.parse(decodeURIComponent(m[2]));
+            const dec = JSON.parse(decodeURIComponent(sp.encodedMeta));
             const attKey = String((dec.attachmentURI || "").split("/").pop() || "").toUpperCase();
-            const text = plainMarkdownLine(m[3]).replace(/^[“"]|[”"]$/g, "");
+            const text = plainMarkdownLine(sp.innerHtml).replace(/^[“"]|[”"]$/g, "");
             const color = normalizeHexColor(dec.color || "");
             const pageLabel = String(dec.pageLabel || (typeof dec.position?.pageIndex === "number" ? dec.position.pageIndex + 1 : ""));
             entries.push({
-              kind: m[1].toLowerCase(),
+              kind: sp.kind,
               key: String(dec.annotationKey || "").toUpperCase(),
               libraryID: libId,
               libPath,
@@ -1971,8 +2025,8 @@ class BridgeAnnotationSearchModal extends Modal {
     const refreshBtn = topBar.createEl("button", {
       text: "↻",
       cls: "bridge-search-refresh-btn",
-      attr: { title: "Rebuild index from ZotFlow IDB / Zotero Local API" },
     });
+    setObsTip(refreshBtn, "Rebuild index from ZotFlow IDB / Zotero Local API");
     refreshBtn.addEventListener("click", () => this.loadIndex(true));
 
     this.metaEl = contentEl.createDiv({ cls: "bridge-search-meta", text: "Warming search index…" });
@@ -2088,9 +2142,10 @@ class BridgeAnnotationSearchModal extends Modal {
     for (const c of chips) {
       const btn = this.colorBarEl.createEl("button", {
         cls: "bridge-search-chip" + (this.activeColor === c.hex ? " is-active" : ""),
-        attr: { title: c.tip },
       });
-      const dot = btn.createSpan({ cls: "bridge-search-dot", text: "●" });
+      setObsTip(btn, c.tip);
+      const isWhiteDot = c.hex === "#FFFFFF";
+      const dot = btn.createSpan({ cls: "bridge-search-dot" + (isWhiteDot ? " is-white-dot" : ""), text: "●" });
       dot.style.color = c.hex;
       btn.createSpan({ text: c.label });
       btn.addEventListener("click", () => {
@@ -2141,8 +2196,12 @@ class BridgeAnnotationSearchModal extends Modal {
       });
       const head = row.createDiv({ cls: "bridge-search-row-head" });
       const left = head.createDiv({ cls: "bridge-search-row-left" });
-      const dot = left.createSpan({ cls: "bridge-search-dot", text: "●" });
-      dot.style.color = entry.color || (entry.kind === "note" ? "#2EA8E5" : "#94A3B8");
+      const dotHex = entry.color || (entry.kind === "note" ? "#2EA8E5" : "#94A3B8");
+      const dot = left.createSpan({
+        cls: "bridge-search-dot" + (dotHex === "#FFFFFF" ? " is-white-dot" : ""),
+        text: "●",
+      });
+      dot.style.color = dotHex;
       const slot = entry.color ? matchHexToTaxonomySlot(entry.color, slots) : null;
       left.createSpan({
         cls: "bridge-search-source",
@@ -3270,6 +3329,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
               border-color: #2ea8e5; background: rgba(46,168,229,0.22); font-weight: 600;
             }
             .bridge-reader-filter-dot { font-size: 12px; line-height: 1; }
+            .bridge-reader-filter-dot.is-white-dot { -webkit-text-stroke: 0.65px #64748b; }
             .bridge-reader-card-hidden { display: none; }
           `;
           doc.head.appendChild(stEl);
@@ -3627,7 +3687,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             chip.className = "bridge-reader-filter-chip" + (activeFilterColors.has(bucket.hex) ? " is-active" : "");
             chip.title = bucket.tip;
             const dot = doc.createElement("span");
-            dot.className = "bridge-reader-filter-dot";
+            dot.className = "bridge-reader-filter-dot" + (bucket.hex === "#FFFFFF" ? " is-white-dot" : "");
             dot.style.color = bucket.hex;
             dot.textContent = "●";
             const lbl = doc.createElement("span");
@@ -4957,7 +5017,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             const pb = document.createElement("button");
             pb.className = "agy-jump-pill";
             pb.textContent = "📄 PDF";
-            pb.title = "Open PDF in Adjacent Split / Tab";
+            setObsTip(pb, "Open PDF in Adjacent Split / Tab");
             pb.addEventListener("click", () => {
               const qs = new URLSearchParams(pdfUri.replace(/&#x26;/g, "&").split("?")[1] || "");
               const attKey = String(qs.get("key") || "").toUpperCase();
@@ -4974,7 +5034,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             const vb = document.createElement("button");
             vb.className = "agy-jump-pill is-visual-book";
             vb.textContent = "🎨 Visual Book";
-            vb.title = `Open ${vbooks.artwork.basename}`;
+            setObsTip(vb, `Open ${vbooks.artwork.basename}`);
             vb.addEventListener("click", () => this.app.workspace.getLeaf("tab").openFile(vbooks.artwork));
             bar.appendChild(vb);
           }
@@ -4982,7 +5042,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             const cb = document.createElement("button");
             cb.className = "agy-jump-pill";
             cb.textContent = "📋 Classic Card";
-            cb.title = `Open ${vbooks.classic.basename}`;
+            setObsTip(cb, `Open ${vbooks.classic.basename}`);
             cb.addEventListener("click", () => this.app.workspace.getLeaf("tab").openFile(vbooks.classic));
             bar.appendChild(cb);
           }
@@ -4990,7 +5050,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             const zb = document.createElement("button");
             zb.className = "agy-jump-pill is-zlink";
             zb.textContent = "🔗 Copy Z-Link";
-            zb.title = "Copy Z-Link for cursor line or PDF/Item (Ctrl+Shift+Z)";
+            setObsTip(zb, "Copy Z-Link for cursor line or PDF/Item (Ctrl+Shift+Z)");
             zb.addEventListener("click", () => {
               const ed = leaf.view?.editor?.editor || leaf.view?.editor;
               const curLine = ed && typeof ed.getCursor === "function" ? ed.getCursor().line : 0;
@@ -5004,7 +5064,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             const ob = document.createElement("button");
             ob.className = "agy-jump-pill";
             ob.textContent = "📝 Parent Overview";
-            ob.title = `Open ${litFile.basename} overview`;
+            setObsTip(ob, `Open ${litFile.basename} overview`);
             ob.addEventListener("click", () => this.app.workspace.getLeaf("tab").openFile(litFile));
             bar.appendChild(ob);
           }
@@ -5017,7 +5077,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
               const p = document.createElement("button");
               p.className = "agy-jump-pill" + (nb.key === activeStandaloneNoteKey ? " is-zlink" : "");
               p.textContent = `${idx + 1}. ${nb.label}`;
-              p.title = `Click: Open autonomous tab for note ${nb.key} (Alt+Click: scroll inside overview)`;
+              setObsTip(p, `Click: Open autonomous tab for note ${nb.key} (Alt+Click: scroll inside overview)`);
               p.addEventListener("click", (e) => {
                 if (e.altKey && !activeStandaloneNoteKey) {
                   this.scrollToLineInMarkdownLeaf(leaf, nb.line);
@@ -5091,7 +5151,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             pdfBtn.type = "button";
             pdfBtn.className = "bridge-zotlit-btn";
             pdfBtn.textContent = "📄 ZotFlow Reader";
-            pdfBtn.title = "Open PDF attachment in ZotFlow's embedded Zotero 7 Reader";
+            setObsTip(pdfBtn, "Open PDF attachment in ZotFlow's embedded Zotero 7 Reader");
             pdfBtn.addEventListener("click", async (e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -5103,7 +5163,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             noteBtn.type = "button";
             noteBtn.className = "bridge-zotlit-btn";
             noteBtn.textContent = "📝 + Child Note";
-            noteBtn.title = "Create a new Zotero child note for this item";
+            setObsTip(noteBtn, "Create a new Zotero child note for this item");
             noteBtn.addEventListener("click", async (e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -5118,7 +5178,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
               vBtn.className = "agy-zotlit-visual-btn";
               vBtn.setAttribute("data-ck", citekey);
               vBtn.textContent = "🎨 Visual Book";
-              vBtn.title = `Open Artwork Visual Book (${vbooks.artwork.basename})`;
+              setObsTip(vBtn, `Open Artwork Visual Book (${vbooks.artwork.basename})`);
               vBtn.addEventListener("click", (e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -5289,8 +5349,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     }
 
     this._syncPillEl.setAttribute("data-state", state);
-    this._syncPillEl.setAttribute("aria-label", tooltip);
-    this._syncPillEl.title = tooltip;
+    setObsTip(this._syncPillEl, tooltip, "top");
     this._syncDotEl.style.color = dotColor;
     this._syncLabelEl.textContent = label;
   }
@@ -5429,7 +5488,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       btn.type = "button";
       btn.className = "clickable-icon view-action bridge-drawer-toggle-btn";
       btn.textContent = "📑 Info";
-      btn.title = "Toggle Zotero Context Drawer (Metadata · Child Notes · Visual Books · Tags · Related)";
+      setObsTip(btn, "Toggle Zotero Context Drawer (Metadata · Child Notes · Visual Books · Tags · Related)", "bottom");
       btn.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -5473,12 +5532,14 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     hdr.createSpan({ cls: "bridge-drawer-title", text: "📑 Item Context" });
     const hdrActions = hdr.createDiv({ cls: "bridge-drawer-hdr-actions" });
 
-    const refreshBtn = hdrActions.createEl("button", { text: "↻", cls: "bridge-drawer-icon-btn", attr: { title: "Refresh context" } });
+    const refreshBtn = hdrActions.createEl("button", { text: "↻", cls: "bridge-drawer-icon-btn" });
+    setObsTip(refreshBtn, "Refresh context");
     refreshBtn.addEventListener("click", () => {
       drawerEl.removeAttribute("data-ctx-sig");
       this.hydrateReaderContextDrawer(leaf, drawerEl);
     });
-    const closeBtn = hdrActions.createEl("button", { text: "✕", cls: "bridge-drawer-icon-btn", attr: { title: "Collapse drawer" } });
+    const closeBtn = hdrActions.createEl("button", { text: "✕", cls: "bridge-drawer-icon-btn" });
+    setObsTip(closeBtn, "Collapse drawer");
     closeBtn.addEventListener("click", () => this.toggleReaderContextDrawer(leaf, false));
 
     const body = drawerEl.createDiv({ cls: "bridge-drawer-body" });
@@ -5551,8 +5612,8 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     const newNoteBtn = notesHead.createEl("button", {
       text: "+ New Child Note",
       cls: "bridge-drawer-cta-btn",
-      attr: { title: "Create a new Zotero child note for this item directly from the PDF Reader" },
     });
+    setObsTip(newNoteBtn, "Create a new Zotero child note for this item directly from the PDF Reader");
     newNoteBtn.addEventListener("click", async (e) => {
       e.preventDefault();
       newNoteBtn.disabled = true;
@@ -5588,7 +5649,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
       bundle.childNotes.forEach((cn, idx) => {
         const preview = plainMarkdownLine(cn.noteHtml || cn.title || "").slice(0, 72) || `Child Note ${idx + 1}`;
         const btn = list.createEl("button", { text: `📝 ${preview}`, cls: "bridge-drawer-item-btn" });
-        btn.title = `Open standalone Zotero child note (${cn.key})`;
+        setObsTip(btn, `Open standalone Zotero child note (${cn.key})`);
         btn.addEventListener("click", () => {
           this.openZotFlowNoteEditor(cn.libraryID || ctx.libraryID, cn.key);
         });
@@ -5649,7 +5710,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
         const relLit = this.findLitFileByZoteroParentKey?.(rk) || null;
         const label = relItem?.title || relLit?.basename || `Item ${rk}`;
         const rb = relList.createEl("button", { text: `🔗 ${label.slice(0, 72)}`, cls: "bridge-drawer-item-btn" });
-        rb.title = `Open related item ${rk}`;
+        setObsTip(rb, `Open related item ${rk}`);
         rb.addEventListener("click", () => {
           if (relLit) {
             this.app.workspace.getLeaf("tab").openFile(relLit);
@@ -6459,6 +6520,8 @@ module.exports.__bridgeInternals = {
   getPassiveTaxonomySlots,
   matchHexToTaxonomySlot,
   formatTrueColorDotHtml,
+  setObsTip,
+  findBalancedAnnotationSpans,
   extractColoredUnderlinesFromHtml,
   reconcileColoredUnderlinesInMarkdown,
   filterAnnotationSearchEntries,

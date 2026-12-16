@@ -346,3 +346,97 @@ test("Per-feature crash isolation sandbox isolates failing subsystem without bre
   assert.equal(r3.disabled, true);
   assert.equal(plugin._featureHealth.get("DisabledFeature").status, "disabled");
 });
+
+test("v3.0.1: extractColoredUnderlinesFromHtml restores both #HEX and rgb(r, g, b) ProseMirror underlines", () => {
+  const html =
+    '<p><u style="text-decoration-color: rgb(46, 168, 229)">RGB blue underline</u> and <u style="text-decoration-color: rgba(229, 110, 238, 0.9)">RGBA magenta gap</u> and <u style="text-decoration-color: #5FB236">Hex green</u></p>';
+  const spans = internals.extractColoredUnderlinesFromHtml(html);
+  assert.equal(spans.length, 3);
+  assert.equal(spans[0].color, "#2EA8E5");
+  assert.equal(spans[1].color, "#E56EEE");
+  assert.equal(spans[2].color, "#5FB236");
+
+  const strippedMd = "<u>RGB blue underline</u> and <u>RGBA magenta gap</u> and <u>Hex green</u>";
+  const rec = internals.reconcileColoredUnderlinesInMarkdown(strippedMd, spans);
+  assert.equal(rec.restoredCount, 3);
+  assert.ok(rec.markdown.includes('text-decoration-color: #2EA8E5'));
+  assert.ok(rec.markdown.includes('text-decoration-color: #E56EEE'));
+});
+
+test("v3.0.1: findBalancedAnnotationSpans preserves full quote across nested Note-Taker colored <span> tags", () => {
+  const meta = encodeURIComponent(
+    JSON.stringify({
+      attachmentURI: "http://zotero.org/users/99999/items/ATT00001",
+      annotationKey: "ANN99999",
+      color: "#ffd400",
+      pageLabel: "42",
+    })
+  );
+  const md = `<span class="highlight" data-annotation="${meta}"><a class="zotflow-span-link" href="obsidian://zotflow?type=open-attachment"><span style="color: rgb(126, 131, 134)">“Full quote with </span><span style="color: #05a2ef">nested emphasis</span><span style="color: rgb(126, 131, 134)"> preserved intact.”</span></a></span>`;
+  const spans = internals.findBalancedAnnotationSpans(md);
+  assert.equal(spans.length, 1);
+  assert.equal(spans[0].kind, "highlight");
+  const plain = internals.plainMarkdownLine(spans[0].innerHtml);
+  assert.ok(plain.includes("Full quote with"));
+  assert.ok(plain.includes("nested emphasis"));
+  assert.ok(plain.includes("preserved intact."));
+});
+
+test("v3.0.1: collectSearchIndex never lets attachments consume annotation limit and preserves parent titles", async () => {
+  const mockRecords = [];
+  for (let i = 0; i < 60; i++) {
+    const pKey = `PAR${String(i).padStart(5, "0")}`;
+    const aKey = `ATT${String(i).padStart(5, "0")}`;
+    mockRecords.push({ libraryID: 1, key: pKey, itemType: "journalArticle", title: `Paper ${i}`, date: "2024", creators: [{ lastName: `Author${i}` }] });
+    mockRecords.push({ libraryID: 1, key: aKey, itemType: "attachment", parentItem: pKey, title: `Paper_${i}.pdf` });
+  }
+  mockRecords.push({
+    libraryID: 1,
+    key: "ANN00059",
+    itemType: "annotation",
+    parentItem: "ATT00059",
+    annotationType: "highlight",
+    annotationText: "Late-indexed annotation after 60 attachments",
+    annotationColor: "#FFD400",
+    annotationPageLabel: "9",
+  });
+
+  const mockApp = { plugins: { plugins: {} }, vault: { getMarkdownFiles: () => [] }, metadataCache: {} };
+  const mockPlugin = { settings: {} };
+  const zfAdapter = new internals.ZotFlowAdapter(mockApp, mockPlugin);
+  zfAdapter.streamItemsByCursor = async ({ predicate, limit }) => {
+    const matched = [];
+    for (const r of mockRecords) {
+      if (predicate(r)) {
+        matched.push(r);
+        if (matched.length >= limit) break;
+      }
+    }
+    return { available: true, items: matched, scanned: mockRecords.length, dbName: "zotflow-dev" };
+  };
+  const zlAdapter = new internals.ZotLitAdapter(mockApp, mockPlugin);
+  const waterfall = new internals.ZoteroDataWaterfall(mockApp, mockPlugin, zfAdapter, zlAdapter);
+
+  const res = await waterfall.collectSearchIndex({ limit: 10 });
+  assert.equal(res.sourceTier, "idb");
+  assert.equal(res.entries.length, 1, "Attachments must not consume the annotation search index limit");
+  assert.equal(res.entries[0].key, "ANN00059");
+  assert.equal(res.entries[0].parentKey, "PAR00059");
+  assert.ok(res.entries[0].authorYear.includes("Author59"));
+});
+
+test("v3.0.1: ZotLitAdapter.findItemDetailActionContainers never targets ZotFlow PDF Reader or Bridge drawers", () => {
+  const zlAdapter = new internals.ZotLitAdapter({}, {});
+  let queriedSelectors = [];
+  const fakeDoc = {
+    querySelectorAll: (sel) => {
+      queriedSelectors.push(sel);
+      return [];
+    },
+  };
+  const hits = zlAdapter.findItemDetailActionContainers(fakeDoc);
+  assert.equal(hits.length, 0);
+  assert.ok(queriedSelectors.length >= 1);
+  assert.equal(queriedSelectors[0].includes("[data-type*='zotero']"), false, "Must NOT match [data-type*='zotero'] which hits zotflow-zotero-reader-view!");
+  assert.ok(queriedSelectors[0].includes(":not([data-type*='zotflow'])"));
+});

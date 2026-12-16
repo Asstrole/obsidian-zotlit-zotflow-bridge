@@ -546,6 +546,10 @@ span.underline[data-annotation]:hover {
   line-height: 1;
 }
 
+.bridge-search-dot.is-white-dot {
+  -webkit-text-stroke: 0.65px #64748b;
+}
+
 .bridge-search-results {
   max-height: 420px;
   overflow-y: auto;
