@@ -649,3 +649,28 @@ span.underline[data-annotation]:hover {
 .workspace-leaf-content button.bridge-zotlit-btn:hover {
   background: rgba(46, 168, 229, 0.28);
 }
+
+.zzb-settings-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.zzb-settings-brand h2 {
+  margin: 0;
+}
+
+.zzb-logo-graphic {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.zzb-logo-graphic svg {
+  width: 61px;
+  height: 37px;
+  display: block;
+}

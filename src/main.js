@@ -6,6 +6,71 @@ const os = require("os");
 
 const IS_FLATPAK = Boolean(process.env.FLATPAK_ID || fs.existsSync("/.flatpak-info"));
 
+function getBridgeUiTheme() {
+  return typeof document !== "undefined" && document.body && document.body.classList.contains("theme-light")
+    ? "light"
+    : "dark";
+}
+
+function appendSafeBridgeLogoSvg(host, svgMarkup) {
+  if (!host || !svgMarkup || typeof DOMParser !== "function") return;
+  try {
+    const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+    const svgRoot = parsed && parsed.documentElement;
+    if (svgRoot && svgRoot.nodeName.toLowerCase() === "svg") {
+      host.appendChild(host.ownerDocument.importNode(svgRoot, true));
+    }
+  } catch {
+    // Graceful fallback if SVG parsing fails.
+  }
+}
+
+/**
+ * Pure-vector 76x46 "logo" bento for ZotLit + ZotFlow Bridge: a rose bridge-arch
+ * hub linking a Zotero citation tile to an Obsidian note tile.
+ */
+function renderBridgeLogoBentoSVG(theme = "dark") {
+  const isLight = theme === "light";
+  const bg = isLight ? "#f8fafc" : "#0b101b";
+  const cell = isLight ? "#ffffff" : "#111827";
+  const stroke = isLight ? "#cbd5e1" : "#24324a";
+  const muted = isLight ? "#64748b" : "#94a3b8";
+  const acc = isLight ? "#e11d48" : "#fb7185";
+  const violet = isLight ? "#7c3aed" : "#a78bfa";
+  const ok = isLight ? "#059669" : "#34d399";
+  const gradId = `zzb-logo-hub-${theme}`;
+  const hubTop = isLight ? "#f43f5e" : "#fb7185";
+  const hubBottom = isLight ? "#9f1239" : "#be123c";
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="ZotLit + ZotFlow Bridge logo">`,
+    `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+    `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+    `</linearGradient></defs>`,
+    `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+    `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+    `<path d="M10.5 27.5 Q19 14 27.5 27.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>`,
+    `<line x1="10.5" y1="27.5" x2="27.5" y2="27.5" stroke="#ffffff" stroke-width="1.35" stroke-opacity="0.65"/>`,
+    `<line x1="15" y1="27.5" x2="15" y2="23" stroke="#ffffff" stroke-width="1.15" stroke-opacity="0.72"/>`,
+    `<line x1="19" y1="27.5" x2="19" y2="21" stroke="#ffffff" stroke-width="1.15" stroke-opacity="0.82"/>`,
+    `<line x1="23" y1="27.5" x2="23" y2="23" stroke="#ffffff" stroke-width="1.15" stroke-opacity="0.72"/>`,
+    `<circle cx="10.5" cy="27.5" r="2.2" fill="#ffffff"/>`,
+    `<circle cx="27.5" cy="27.5" r="2.2" fill="#ffffff"/>`,
+    `<path d="M33 17 C36.5 17 36.5 14 40 14 M33 29 C36.5 29 36.5 32 40 32" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" opacity="0.85"/>`,
+    `<circle cx="36.2" cy="23" r="1.4" fill="${acc}"/>`,
+    `<rect x="40" y="5" width="31" height="15.5" rx="4.5" fill="${cell}" stroke="${acc}" stroke-opacity="0.58"/>`,
+    `<rect x="44" y="9.2" width="14" height="2.8" rx="1.4" fill="${acc}"/>`,
+    `<rect x="44" y="14" width="19" height="2.2" rx="1.1" fill="${muted}" opacity="0.65"/>`,
+    `<circle cx="65.2" cy="10.6" r="2" fill="${acc}"/>`,
+    `<path d="M55.5 20.5 V25.5" stroke="${muted}" stroke-width="1.2" stroke-dasharray="1.8 1.5" stroke-opacity="0.8"/>`,
+    `<rect x="40" y="25.5" width="31" height="15.5" rx="4.5" fill="${cell}" stroke="${violet}" stroke-opacity="0.58"/>`,
+    `<rect x="44" y="29.7" width="14" height="2.8" rx="1.4" fill="${violet}"/>`,
+    `<rect x="44" y="34.5" width="17" height="2.2" rx="1.1" fill="${muted}" opacity="0.65"/>`,
+    `<circle cx="65.2" cy="33.25" r="2.3" fill="${ok}"/>`,
+    `</svg>`,
+  ].join("");
+}
+
 const DEFAULT_SETTINGS = {
   bridgeZotLitNotesToZotFlow: true,
   zoteroNativeDragDrop: true,
@@ -2312,7 +2377,11 @@ class ZotLitZotFlowBridgeSettingTab extends PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    new Setting(containerEl).setName("ZotLit + ZotFlow bridge").setHeading();
+
+    const settingsBrand = containerEl.createDiv({ cls: "zzb-settings-brand" });
+    const logoHost = settingsBrand.createDiv({ cls: "zzb-logo-graphic" });
+    appendSafeBridgeLogoSvg(logoHost, renderBridgeLogoBentoSVG(getBridgeUiTheme()));
+    settingsBrand.createEl("h2", { text: "ZotLit + ZotFlow Bridge" });
 
     new Setting(containerEl)
       .setName("Bridge ZotLit zotero:// Note Clicks Into ZotFlow Editor")
