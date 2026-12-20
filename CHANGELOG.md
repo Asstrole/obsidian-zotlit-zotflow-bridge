@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.1.1 — 2026-12-20 (Maintenance Freeze)
+
+- **Unified Researcher Suite Registry contract (`src/main.js`):** Defines canonical `registerPlugin` / `unregisterPlugin` / `getPlugin` / `listPlugins` methods alongside legacy `register` / `unregister` / `list` aliases, and calls `registerPlugin || register` / `unregisterPlugin || unregister` when attaching to an existing registry.
+
 ## 3.1.0 — 2026-12-20 (Maintenance Freeze)
 
 - **Maintenance Freeze:** Placed `obsidian-zotlit-zotflow-bridge` into minimal maintenance mode while new Layer 0 development transitions to first-party zero-dependency `Taxonomy Zotero Sync`.

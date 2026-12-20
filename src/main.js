@@ -5372,32 +5372,37 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     if (typeof window === "undefined") return;
     if (!window.__researcherSuiteRegistry) {
       const plugins = new Map();
+      const registerPlugin = (entry) => {
+        if (entry && entry.id) plugins.set(entry.id, entry);
+        return entry;
+      };
+      const unregisterPlugin = (id) => plugins.delete(id);
+      const getPlugin = (id) => plugins.get(id) || null;
+      const listPlugins = () => Array.from(plugins.values());
       window.__researcherSuiteRegistry = {
-        register(entry) {
-          if (entry && entry.id) plugins.set(entry.id, entry);
-          return entry;
-        },
-        unregister(id) {
-          return plugins.delete(id);
-        },
-        getPlugin(id) {
-          return plugins.get(id) || null;
-        },
-        list() {
-          return Array.from(plugins.values());
-        },
+        registerPlugin,
+        unregisterPlugin,
+        getPlugin,
+        listPlugins,
+        register: registerPlugin,
+        unregister: unregisterPlugin,
+        list: listPlugins,
       };
     }
-    window.__researcherSuiteRegistry.register({
+    const reg = window.__researcherSuiteRegistry;
+    const registerFn = reg.registerPlugin || reg.register;
+    if (typeof registerFn !== "function") return;
+    const ver = this.manifest?.version || "3.1.1";
+    registerFn.call(reg, {
       id: "zotlit-zotflow-bridge",
       name: "ZotLit + ZotFlow Bridge",
       layer: 0,
-      version: this.manifest?.version || "3.1.0",
+      version: ver,
       maintenanceFreeze: true,
       getHealth: () => ({
         id: "zotlit-zotflow-bridge",
         active: true,
-        version: this.manifest?.version || "3.1.0",
+        version: ver,
         maintenanceFreeze: true,
         successor: "taxonomy-zotero-sync",
         zotFlowPresent: Boolean(this.zfAdapter?.getPlugin?.()),
@@ -6687,8 +6692,10 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
 
 
   onunload() {
-    if (typeof window !== "undefined") {
-      window.__researcherSuiteRegistry?.unregister?.("zotlit-zotflow-bridge");
+    if (typeof window !== "undefined" && window.__researcherSuiteRegistry) {
+      const reg = window.__researcherSuiteRegistry;
+      const unregisterFn = reg.unregisterPlugin || reg.unregister;
+      if (typeof unregisterFn === "function") unregisterFn.call(reg, "zotlit-zotflow-bridge");
     }
     if (this._zotlitMutTimer) {
       window.clearTimeout(this._zotlitMutTimer);
