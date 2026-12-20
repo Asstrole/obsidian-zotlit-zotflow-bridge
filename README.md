@@ -1,11 +1,13 @@
-# ZotLit + ZotFlow Bridge (`3.0.0`)
+# ZotLit + ZotFlow Bridge (`3.1.0` — Maintenance Freeze)
+
+> **Maintenance Freeze Notice (`2026-12-20`):** `v3.1.0` is a stability and maintenance release for existing ZotLit + ZotFlow users. New Layer 0 feature development has moved to the upcoming first-party, zero-dependency **[Taxonomy Zotero Sync]** companion (using Zotero 7/8/10's official Local HTTP API directly — no ZotLit, ZotFlow, or Zotero Cloud requirement). Existing users remain supported with bugfixes and `ResearcherSuiteRegistry` integration.
 
 Unifies **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)** (fast local Zotero SQLite browsing, citation graph & `@citekey` citations) and **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)** (bidirectional Markdown/Zotero note sync & embedded Zotero 7 PDF Reader) into a resilient, cross-platform Zotero 7 research workspace inside Obsidian.
 
 > **Complete Zotero 7 ⇄ Obsidian Research Suite:**
 > - **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** — standalone 3-mode floating semantic palette (`[A]` Text · `[🖍]` Highlight · `[U]` Colored Underline), `Aa` formatting, `🔊` pronunciation, and colored `[!tnt-1..9]` summary boxes.
 > - **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** — identical semantic palette, note fonts (`F`), colored summary notes, and 1-click Obsidian launch inside Zotero Desktop.
-> - **[Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** — optional verbatim-grounded AI first-pass PDF highlighter and visual summary builder.
+> - **[Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** & **[for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-triage)** — optional verbatim-grounded AI first-pass PDF highlighter and visual summary builder.
 
 ![ZotLit + ZotFlow Bridge Unified Ecosystem](docs/ecosystem.svg)
 

@@ -1,7 +1,7 @@
 {
   "id": "zotlit-zotflow-bridge",
   "name": "ZotLit + ZotFlow Bridge",
-  "version": "3.0.2",
+  "version": "3.1.0",
   "minAppVersion": "1.5.0",
   "description": "Unifies ZotLit & ZotFlow with Zotero 7 PDF/image drag-drop, reader context drawer, <50ms annotation search, background sync pill, group libraries, and 6-layer dependency hardening.",
   "author": "Asstrole",

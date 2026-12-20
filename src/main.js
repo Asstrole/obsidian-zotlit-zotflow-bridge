@@ -1841,54 +1841,115 @@ class ZoteroDataWaterfall {
       return { entries, sourceTier: "idb" };
     }
 
-    // Tier 2: Zotero 7 Official Local HTTP API
+    // Tier 2: Zotero 7/8/10 Official Local HTTP API (paginated + Group Libraries + parent Author/Year/Title)
     const health = await this.checkLocalApiHealth(false);
     if (health.ok) {
       const defLib = this.plugin?.getZoteroLibraryId?.() || "0";
-      const res = await this.fetchLocalApiJson("users/0/items?itemType=annotation%20||%20note&limit=200");
-      if (res.ok && Array.isArray(res.json) && res.json.length > 0) {
-        for (const raw of res.json) {
-          const norm = this._normalizeItemRecord(raw, defLib, "users", "local-api");
-          if (!norm) continue;
-          if (norm.itemType === "annotation") {
-            entries.push({
-              kind: norm.annotationType || "highlight",
-              key: norm.key,
-              libraryID: defLib,
-              libPath: "users",
-              attachmentKey: norm.parentItem,
-              parentKey: "",
-              authorYear: norm.parentItem,
-              title: "",
-              text: norm.annotationText,
-              comment: norm.annotationComment,
-              color: norm.annotationColor,
-              pageLabel: norm.annotationPageLabel,
-              position: norm.annotationPosition,
-              searchBlob: `${norm.annotationText} ${norm.annotationComment}`.toLowerCase(),
-              sourceTier: "local-api",
-            });
-          } else if (norm.itemType === "note") {
-            const plain = plainMarkdownLine(norm.noteHtml);
-            entries.push({
-              kind: "note",
-              key: norm.key,
-              libraryID: defLib,
-              libPath: "users",
-              attachmentKey: "",
-              parentKey: norm.parentItem,
-              authorYear: "Zotero Note",
-              title: plain.slice(0, 90) || `Note ${norm.key}`,
-              text: plain.slice(0, 600),
-              comment: "",
-              color: "",
-              pageLabel: "",
-              position: null,
-              searchBlob: plain.slice(0, 1200).toLowerCase(),
-              sourceTier: "local-api",
-            });
+      const targets = [{ apiPrefix: "users/0", libId: defLib, libPath: "users" }];
+      try {
+        const gRes = await this.fetchLocalApiJson("users/0/groups");
+        if (gRes.ok && Array.isArray(gRes.json)) {
+          for (const g of gRes.json) {
+            const gid = String(g?.id ?? g?.data?.id ?? "").trim();
+            if (gid && /^\d+$/.test(gid)) {
+              targets.push({ apiPrefix: `groups/${gid}`, libId: gid, libPath: "groups" });
+            }
           }
         }
+      } catch (_) {}
+
+      const parentCache = new Map();
+      const resolveParentMeta = async (apiPrefix, key) => {
+        const k = String(key || "").toUpperCase();
+        if (!k) return null;
+        const cKey = `${apiPrefix}:${k}`;
+        if (parentCache.has(cKey)) return parentCache.get(cKey);
+        if (parentCache.size >= 150) return null;
+        try {
+          const pRes = await this.fetchLocalApiJson(`${apiPrefix}/items/${k}`);
+          const d = pRes?.ok ? (pRes.json?.data || pRes.json) : null;
+          if (!d) {
+            parentCache.set(cKey, null);
+            return null;
+          }
+          // If this is an attachment, step up one level to its parent work
+          if (d.itemType === "attachment" && d.parentItem) {
+            const grand = await resolveParentMeta(apiPrefix, d.parentItem);
+            parentCache.set(cKey, grand);
+            return grand;
+          }
+          const creators = Array.isArray(d.creators) ? d.creators : [];
+          const lead = creators[0]?.lastName || creators[0]?.name || "";
+          const yrMatch = String(d.date || "").match(/\b(1[89]\d{2}|20\d{2})\b/);
+          const year = yrMatch ? yrMatch[1] : "";
+          const authorYear = lead && year ? `${lead} (${year})` : lead || year || k;
+          const meta = { parentKey: String(d.key || k).toUpperCase(), authorYear, title: String(d.title || "") };
+          parentCache.set(cKey, meta);
+          return meta;
+        } catch (_) {
+          parentCache.set(cKey, null);
+          return null;
+        }
+      };
+
+      const cap = Math.min(maxItems || 1000, 1000);
+      for (const lib of targets) {
+        if (entries.length >= cap) break;
+        const pageSize = 100;
+        for (let start = 0; start < cap && entries.length < cap; start += pageSize) {
+          const res = await this.fetchLocalApiJson(
+            `${lib.apiPrefix}/items?itemType=annotation%20||%20note&limit=${pageSize}&start=${start}`
+          );
+          if (!res.ok || !Array.isArray(res.json) || res.json.length === 0) break;
+          for (const raw of res.json) {
+            if (entries.length >= cap) break;
+            const norm = this._normalizeItemRecord(raw, lib.libId, lib.libPath, "local-api");
+            if (!norm) continue;
+            if (norm.itemType === "annotation") {
+              const pMeta = await resolveParentMeta(lib.apiPrefix, norm.parentItem);
+              entries.push({
+                kind: norm.annotationType || "highlight",
+                key: norm.key,
+                libraryID: lib.libId,
+                libPath: lib.libPath,
+                attachmentKey: norm.parentItem,
+                parentKey: pMeta?.parentKey || "",
+                authorYear: pMeta?.authorYear || norm.parentItem,
+                title: pMeta?.title || "",
+                text: norm.annotationText,
+                comment: norm.annotationComment,
+                color: norm.annotationColor,
+                pageLabel: norm.annotationPageLabel,
+                position: norm.annotationPosition,
+                searchBlob: `${pMeta?.authorYear || ""} ${pMeta?.title || ""} ${norm.annotationText} ${norm.annotationComment}`.toLowerCase(),
+                sourceTier: "local-api",
+              });
+            } else if (norm.itemType === "note") {
+              const plain = plainMarkdownLine(norm.noteHtml);
+              const pMeta = await resolveParentMeta(lib.apiPrefix, norm.parentItem);
+              entries.push({
+                kind: "note",
+                key: norm.key,
+                libraryID: lib.libId,
+                libPath: lib.libPath,
+                attachmentKey: "",
+                parentKey: pMeta?.parentKey || norm.parentItem,
+                authorYear: pMeta?.authorYear || "Zotero Note",
+                title: pMeta?.title || plain.slice(0, 90) || `Note ${norm.key}`,
+                text: plain.slice(0, 600),
+                comment: "",
+                color: "",
+                pageLabel: "",
+                position: null,
+                searchBlob: `${pMeta?.authorYear || ""} ${pMeta?.title || ""} ${plain.slice(0, 1200)}`.toLowerCase(),
+                sourceTier: "local-api",
+              });
+            }
+          }
+          if (res.json.length < pageSize) break;
+        }
+      }
+      if (entries.length > 0) {
         return { entries, sourceTier: "local-api" };
       }
     }
@@ -2550,6 +2611,16 @@ class ZotLitZotFlowBridgeSettingTab extends PluginSettingTab {
       renderBridgeDiagnosticsPanel(containerEl, this.plugin);
     }
 
+  }
+
+  getSettingDefinitions() {
+    return [
+      { id: "enableUnderlineGuard", name: "Colored Underline Preservation Guard", desc: "Preserve Zotero colored underlines during html2md conversion.", type: "toggle" },
+      { id: "enableProtocolSyncGuard", name: "Protocol Sync Guard", desc: "Prevent dropped or conflicting ZotFlow protocol dispatches.", type: "toggle" },
+      { id: "enableReaderContextDrawer", name: "Reader Context Drawer", desc: "Show related literature pills and jump actions beside PDFs.", type: "toggle" },
+      { id: "enableZotLitActionBar", name: "ZotLit Action Bar", desc: "Inject ZotFlow Reader, + Child Note, and Visual Book controls inside ZotLit.", type: "toggle" },
+      { id: "autoSyncIntervalMinutes", name: "Background Auto-Sync Interval (min)", desc: "Heartbeat sync interval (0 uses ZotFlow default).", type: "number" },
+    ];
   }
 }
 
@@ -4574,7 +4645,14 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
         });
       }
 
-      addBtn("🔗 Copy Z-Link", () => {
+      addBtn("🔗 Copy Z-Link", async () => {
+        if (!pdfAttKey && litFile) {
+          try {
+            const t = await this.app.vault.cachedRead(litFile);
+            const m = t.match(/\[[^\]]+\.pdf\]\(obsidian:\/\/zotflow\?type=open-attachment[^)]*key=([A-Z0-9]{8})\)/i);
+            if (m) pdfAttKey = m[1].toUpperCase();
+          } catch (_) {}
+        }
         const label = (citeSpan.textContent || "Citation").replace(/^[(\s]+|[)\s]+$/g, "").trim();
         const uri = pdfAttKey
           ? buildZoteroOpenPdfURI(libPath, libId, pdfAttKey, {
@@ -5051,6 +5129,7 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
           container.querySelectorAll(".agy-litnote-jumpbar").forEach((b) => b.remove());
 
           const fm = this.app.metadataCache.getFileCache(litFile)?.frontmatter || {};
+          const fmLibId = String(fm["library-id"] || fm["libraryID"] || this.getZoteroLibraryId() || "0").trim() || "0";
           const ck = fm.citekey || fm.citationKey || litFile.basename.replace(/^@/, "");
           const vbooks = this.findVisualBooksForCitekey(ck);
 
@@ -5151,9 +5230,9 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
                 if (e.altKey && !activeStandaloneNoteKey) {
                   this.scrollToLineInMarkdownLeaf(leaf, nb.line);
                 } else if (this.getZotFlow()) {
-                  this.openZotFlowNoteEditor(this.getZoteroLibraryId(), nb.key);
+                  this.openZotFlowNoteEditor(fmLibId, nb.key);
                 } else {
-                  window.open(`obsidian://zotflow?type=open-item-note&libraryID=${this.getZoteroLibraryId()}&key=${nb.key}`);
+                  window.open(`obsidian://zotflow?type=open-item-note&libraryID=${fmLibId}&key=${nb.key}`);
                 }
               });
               bar.appendChild(p);
@@ -5284,9 +5363,47 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     this.setupAnnotationSearchFeature();
     this.setupUnderlineGuardFeature();
     this.setupZotLitActionBarFeature();
-
+    this.registerWithSuiteRegistry();
 
     this.addSettingTab(new ZotLitZotFlowBridgeSettingTab(this.app, this));
+  }
+
+  registerWithSuiteRegistry() {
+    if (typeof window === "undefined") return;
+    if (!window.__researcherSuiteRegistry) {
+      const plugins = new Map();
+      window.__researcherSuiteRegistry = {
+        register(entry) {
+          if (entry && entry.id) plugins.set(entry.id, entry);
+          return entry;
+        },
+        unregister(id) {
+          return plugins.delete(id);
+        },
+        getPlugin(id) {
+          return plugins.get(id) || null;
+        },
+        list() {
+          return Array.from(plugins.values());
+        },
+      };
+    }
+    window.__researcherSuiteRegistry.register({
+      id: "zotlit-zotflow-bridge",
+      name: "ZotLit + ZotFlow Bridge",
+      layer: 0,
+      version: this.manifest?.version || "3.1.0",
+      maintenanceFreeze: true,
+      getHealth: () => ({
+        id: "zotlit-zotflow-bridge",
+        active: true,
+        version: this.manifest?.version || "3.1.0",
+        maintenanceFreeze: true,
+        successor: "taxonomy-zotero-sync",
+        zotFlowPresent: Boolean(this.zfAdapter?.getPlugin?.()),
+        zotLitPresent: Boolean(this.zlAdapter?.getPlugin?.()),
+      }),
+    });
   }
 
   // ===========================================================================
@@ -5834,10 +5951,11 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
     this.runSafeFeature("UnderlineGuard", "enableUnderlineGuard", () => {
       const cleanups = [];
 
-      // 1. Optional non-invasive wrap of ZotFlow convertService.html2md when directly reachable
-      const zf = this.zfAdapter?.getPlugin?.();
-      const conv = zf?.convertService;
-      if (conv && typeof conv.html2md === "function" && !conv._bridgeUnderlineWrapped) {
+      // 1. Idempotent deferred wrap of ZotFlow convertService.html2md (survives late plugin load order)
+      this.tryWrapZotFlowHtml2Md = () => {
+        const zf = this.zfAdapter?.getPlugin?.();
+        const conv = zf?.convertService;
+        if (!conv || typeof conv.html2md !== "function" || conv._bridgeUnderlineWrapped) return false;
         const origHtml2Md = conv.html2md;
         conv._bridgeUnderlineWrapped = true;
         conv.html2md = async function (html, ...rest) {
@@ -5858,12 +5976,21 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
             delete conv._bridgeUnderlineWrapped;
           } catch (_) {}
         });
-      }
+        return true;
+      };
 
-      // 2. Automatic reconciliation when opening a zotflow-note-editor-view tab
+      this.tryWrapZotFlowHtml2Md();
+      this.app.workspace.onLayoutReady(() => {
+        if (this.tryWrapZotFlowHtml2Md?.()) {
+          this.setFeatureHealth("UnderlineGuard", "healthy", "html2md hook + Zotero API reconciliation active");
+        }
+      });
+
+      // 2. Automatic reconciliation when opening a zotflow-note-editor-view tab (+ lazy html2md wrap)
       this.registerEvent(
         this.app.workspace.on("active-leaf-change", (leaf) => {
           if (this.settings?.enableUnderlineGuard === false) return;
+          this.tryWrapZotFlowHtml2Md?.();
           if (leaf?.view?.getViewType?.() !== ZF_NOTE_VIEW) return;
           window.setTimeout(() => {
             this.reconcileActiveNoteUnderlines(leaf, false).catch(() => {});
@@ -6104,6 +6231,30 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
         },
       });
 
+      // Debounced MutationObserver on ZotLit item-detail panes for intra-pane paper switches
+      this._zotlitObservers = this._zotlitObservers || new Map();
+      this._zotlitMutTimer = null;
+      const attachZotLitPaneObservers = () => {
+        if (typeof MutationObserver === "undefined" || this.settings?.enableZotLitActionBar === false) return;
+        const hits = this.zlAdapter.findItemDetailActionContainers(document);
+        for (const hit of hits) {
+          const paneEl = hit.parentBar?.closest?.(".workspace-leaf-content") || hit.parentBar?.parentElement;
+          if (!paneEl || this._zotlitObservers.has(paneEl)) continue;
+          const obs = new MutationObserver(() => {
+            if (this._zotlitMutTimer) window.clearTimeout(this._zotlitMutTimer);
+            this._zotlitMutTimer = window.setTimeout(() => {
+              this._zotlitMutTimer = null;
+              this.decorateActiveLitNoteAndZotLit?.();
+            }, 180);
+          });
+          obs.observe(paneEl, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-citekey", "data-item-key"] });
+          this._zotlitObservers.set(paneEl, obs);
+        }
+      };
+      this.app.workspace.onLayoutReady(() => attachZotLitPaneObservers());
+      this.registerEvent(this.app.workspace.on("active-leaf-change", () => attachZotLitPaneObservers()));
+      this.registerEvent(this.app.workspace.on("layout-change", () => attachZotLitPaneObservers()));
+
       this.setFeatureHealth(
         "ZotLitActionBar",
         this.zlAdapter.getPlugin() ? "healthy" : "fallback",
@@ -6112,6 +6263,18 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
           : "ZotLit not installed (hooks ready)"
       );
       return () => {
+        if (this._zotlitMutTimer) {
+          window.clearTimeout(this._zotlitMutTimer);
+          this._zotlitMutTimer = null;
+        }
+        if (this._zotlitObservers) {
+          for (const obs of this._zotlitObservers.values()) {
+            try {
+              obs.disconnect();
+            } catch (_) {}
+          }
+          this._zotlitObservers.clear();
+        }
         document.querySelectorAll(".bridge-zotlit-actionbar").forEach((el) => el.remove());
       };
     });
@@ -6524,6 +6687,21 @@ module.exports = class ZotLitZotFlowBridgePlugin extends Plugin {
 
 
   onunload() {
+    if (typeof window !== "undefined") {
+      window.__researcherSuiteRegistry?.unregister?.("zotlit-zotflow-bridge");
+    }
+    if (this._zotlitMutTimer) {
+      window.clearTimeout(this._zotlitMutTimer);
+      this._zotlitMutTimer = null;
+    }
+    if (this._zotlitObservers) {
+      for (const obs of this._zotlitObservers.values()) {
+        try {
+          obs.disconnect();
+        } catch (_) {}
+      }
+      this._zotlitObservers.clear();
+    }
     if (typeof this._closeCitePopover === "function") this._closeCitePopover();
     if (this._readerHookTimers) {
       for (const tid of this._readerHookTimers) window.clearTimeout(tid);
