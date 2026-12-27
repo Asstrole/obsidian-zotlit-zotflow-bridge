@@ -1841,7 +1841,7 @@ class ZoteroDataWaterfall {
       return { entries, sourceTier: "idb" };
     }
 
-    // Tier 2: Zotero 7/8/10 Official Local HTTP API (paginated + Group Libraries + parent Author/Year/Title)
+    // Tier 2: Zotero 7–11 Official Local HTTP API (paginated + Group Libraries + parent Author/Year/Title)
     const health = await this.checkLocalApiHealth(false);
     if (health.ok) {
       const defLib = this.plugin?.getZoteroLibraryId?.() || "0";

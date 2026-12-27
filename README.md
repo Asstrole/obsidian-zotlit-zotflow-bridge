@@ -1,6 +1,6 @@
 # ZotLit + ZotFlow Bridge (`3.1.0` — Maintenance Freeze)
 
-> **Maintenance Freeze Notice (`2026-12-20`):** `v3.1.0` is a stability and maintenance release for existing ZotLit + ZotFlow users. New Layer 0 feature development has moved to the upcoming first-party, zero-dependency **[Taxonomy Zotero Sync]** companion (using Zotero 7/8/10's official Local HTTP API directly — no ZotLit, ZotFlow, or Zotero Cloud requirement). Existing users remain supported with bugfixes and `ResearcherSuiteRegistry` integration.
+> **Maintenance Freeze Notice (`2026-12-20`):** `v3.1.0` is a stability and maintenance release for existing ZotLit + ZotFlow users. New Layer 0 feature development has moved to the upcoming first-party, zero-dependency **[Taxonomy Zotero Sync]** companion (using Zotero 7–11's official Local HTTP API directly — no ZotLit, ZotFlow, or Zotero Cloud requirement). Existing users remain supported with bugfixes and `ResearcherSuiteRegistry` integration.
 
 Unifies **[ZotLit](https://github.com/PKM-er/obsidian-zotlit)** (fast local Zotero SQLite browsing, citation graph & `@citekey` citations) and **[ZotFlow](https://github.com/duanxianpi/obsidian-zotflow)** (bidirectional Markdown/Zotero note sync & embedded Zotero 7 PDF Reader) into a resilient, cross-platform Zotero 7 research workspace inside Obsidian.
 
